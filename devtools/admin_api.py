@@ -4,6 +4,6 @@ Run python -m uvicorn devtools.admin_api:app --env-file .env --reload --port 800
 from the repository root. Writes use the configured DynamoDB table.
 """
 
-from app.main import create_app
+from app.admin_server import app
 
-app = create_app(include_student_routes=False)
+__all__ = ["app"]

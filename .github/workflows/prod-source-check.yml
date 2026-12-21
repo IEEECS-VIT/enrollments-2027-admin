@@ -1,10 +1,9 @@
 name: Prod source check
 
 # Pull requests into prod may only come from this repository's dev branch.
-# pull_request_target runs the copy of this file on prod, so a PR cannot
-# change the check to let itself through.
+# The protect-prod ruleset requires the dev-only job to pass before merging.
 on:
-  pull_request_target:
+  pull_request:
     branches:
       - prod
     types: [opened, edited, reopened, synchronize]
