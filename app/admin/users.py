@@ -138,10 +138,9 @@ def get_user(user_id: str, users: UsersRepository) -> User:
 
 def _check_unique(user: User, users: UsersRepository) -> None:
     # Profiles imported before identity reservations were introduced have no lock.
-    for existing in users.get_users():
-        if existing.id != user.id and (
-            existing.reg_no == user.reg_no or existing.email.casefold() == user.email.casefold()
-        ):
+    email = user.email.casefold()
+    for user_id, reg_no, existing_email in users.get_identities():
+        if user_id != user.id and (reg_no == user.reg_no or existing_email == email):
             raise AdminConflict("user_already_exists")
 
 
@@ -202,8 +201,9 @@ def batch_create_users(items: list[UserBatchItem], users: UsersRepository) -> Ba
 
     # Preload existing profiles once so we can reject duplicates without a
     # per-row database scan.
-    existing = {u.email.casefold(): u for u in users.get_users()}
-    existing_reg = {u.reg_no for u in users.get_users()}
+    identities = users.get_identities()
+    existing = {email for _, _, email in identities if email}
+    existing_reg = {reg_no for _, reg_no, _ in identities if reg_no}
 
     for index, item in enumerate(items, start=1):
         email_key = item.email.casefold()
@@ -262,7 +262,7 @@ def batch_create_users(items: list[UserBatchItem], users: UsersRepository) -> Ba
             results.append(result)
             continue
 
-        existing[email_key] = user
+        existing.add(email_key)
         existing_reg.add(item.reg_no)
         result.status = "created"
         result.user_id = user.id

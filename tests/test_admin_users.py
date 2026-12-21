@@ -88,6 +88,32 @@ class AdminUserTests(AdminEndpointsTestCase):
         profiles = self.users.get_users_by_ids({"u1", "u2", "missing"})
         self.assertEqual(set(profiles), {"u1", "u2"})
 
+    def test_malformed_profile_is_skipped_but_still_blocks_duplicates(self):
+        # A hand-edited row: single-underscore date tags and a stray space in a key.
+        self.db.items[("USER#bad", "PROFILE")] = {
+            "PK": "USER#bad",
+            "SK": "PROFILE",
+            "name": "Hand Added",
+            "reg_no": "25BCE7777",
+            "email ": "hand@vitstudent.ac.in",
+            "created_at": "_dt_2026-12-21T09:40:03+00:00",
+            "last_modified_at": "_dt_2026-12-21T09:40:03+00:00",
+        }
+        with self.assertLogs("app.db.repository.users_repository", "WARNING") as logs:
+            page = self.check(self.client.get("/admin/users"), 200)
+        self.assertNotIn("bad", [user["id"] for user in page["items"]])
+        self.assertIn("USER#bad", logs.output[0])
+        self.assertNotIn("hand@vitstudent.ac.in", "".join(logs.output))
+        with self.assertLogs("app.db.repository.users_repository", "WARNING"):
+            self.assertEqual(set(self.users.get_users_by_ids({"u1", "bad"})), {"u1"})
+        for change in ({"reg_no": "25BCE7777"}, {"email": "HAND@vitstudent.ac.in"}):
+            with self.subTest(change=change):
+                self.check(
+                    self.client.post("/admin/user", json=STUDENT | change),
+                    409,
+                    "user_already_exists",
+                )
+
     def test_profile_filters_search_and_pagination(self):
         student = self.create()
         page = self.check(self.client.get("/admin/users?page_size=2"), 200)
@@ -160,7 +186,7 @@ class AdminUserTests(AdminEndpointsTestCase):
         second_path = f"/admin/user/{second['id']}"
         before = self.db.items.copy()
         # Simulate a stale scan that missed the first transaction.
-        with patch.object(UsersRepository, "get_users", return_value=[]):
+        with patch.object(UsersRepository, "get_identities", return_value=[]):
             for change in ({"reg_no": "25BCE0001"}, {"email": "other@vitstudent.ac.in"}):
                 self.check(self.client.post("/admin/user", json=STUDENT | change), 409)
             change = {"email": first["email"].upper(), "reg_no": "25BCE0002"}

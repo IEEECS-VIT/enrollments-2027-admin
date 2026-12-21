@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Iterable, Iterator
 from datetime import datetime, timezone
 from hashlib import sha256
 from typing import Any
@@ -10,6 +12,8 @@ from boto3.dynamodb.conditions import Attr
 
 from ..db import Database
 from ..models import User
+
+logger = logging.getLogger(__name__)
 
 
 class UsersRepository:
@@ -156,18 +160,59 @@ class UsersRepository:
             self.db.put_item(item, overwrite=False)
         return user
 
-    def get_users(self) -> list[User]:
-        """Return profiles only, skipping other items in each user partition."""
-        items = self.db.scan(
+    def _valid_users(self, items: Iterable[dict[str, Any]]) -> Iterator[User]:
+        """Parse profiles for bulk reads, skipping rows that fail validation.
+
+        One malformed row, for example one edited by hand in the console, must
+        not fail a whole list. The key is logged so the row can be repaired;
+        field values stay out of the logs.
+        """
+        for item in items:
+            try:
+                yield self._from_item(item)
+            except (KeyError, ValueError) as exc:
+                logger.warning(
+                    "Skipping malformed user profile %s: %s",
+                    item.get(self.db.PK),
+                    exc if isinstance(exc, KeyError) else type(exc).__name__,
+                )
+
+    def _profile_items(self) -> list[dict[str, Any]]:
+        return self.db.scan(
             Attr(self.db.PK).begins_with(self.PK_PREFIX) & Attr(self.db.SK).eq(self.PROFILE_SK)
         )
-        return [self._from_item(item) for item in items]
+
+    def get_users(self) -> list[User]:
+        """Return valid profiles only, skipping other items in each user partition."""
+        return list(self._valid_users(self._profile_items()))
+
+    def get_identities(self) -> list[tuple[str, str, str]]:
+        """Return ``(id, reg_no, casefolded email)`` for every profile.
+
+        Duplicate checks use this instead of ``get_users`` so that a profile
+        skipped as malformed still blocks a new account with the same reg_no
+        or email.
+        """
+        identities = []
+        for item in self._profile_items():
+            email = item.get("email")
+            if email is None:
+                # Tolerate a hand-typed key with stray whitespace, e.g. "email ".
+                email = next(
+                    (v for k, v in item.items() if isinstance(k, str) and k.strip() == "email"),
+                    "",
+                )
+            identities.append((
+                str(item[self.db.PK]).removeprefix(self.PK_PREFIX),
+                str(item.get("reg_no", "")).strip(),
+                str(email).strip().casefold(),
+            ))
+        return identities
 
     def get_users_by_ids(self, user_ids: set[str]) -> dict[str, User]:
-        """Load profiles for a set of applications in batches."""
+        """Load valid profiles for a set of applications in batches."""
         items = self.db.batch_get((self._pk(uid), self.PROFILE_SK) for uid in user_ids)
-        users = (self._from_item(item) for item in items)
-        return {user.id: user for user in users}
+        return {user.id: user for user in self._valid_users(items)}
 
     def get_user_with_revision(self, user_id: str) -> tuple[User | None, str | None]:
         """Read the profile version and application revision together."""
