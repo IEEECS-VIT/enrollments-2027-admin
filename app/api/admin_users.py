@@ -64,7 +64,7 @@ def batch_import_users_endpoint(
     """Bulk-create student profiles from a CSV file.
 
     The CSV must have columns ``name``, ``reg_no`` and ``email``. Each row
-    creates a Firebase Authentication account and a linked DynamoDB profile.
+    creates or reuses a verified Firebase account and creates a linked DynamoDB profile.
     Profiles are created without a mobile number; the student completes
     onboarding (username + mobile) on first login.
     """

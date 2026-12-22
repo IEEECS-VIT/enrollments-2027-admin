@@ -6,6 +6,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from firebase_admin import auth
+
 from app.admin.users import batch_create_users
 from app.db.repository import UsersRepository
 from devtools.seed_users import main, read_rows
@@ -13,6 +15,23 @@ from test_repositories import MemoryDatabase
 
 
 class SeedUsersTests(unittest.TestCase):
+    def test_import_reuses_verified_firebase_account_without_profile(self):
+        from app.admin.users import UserBatchItem
+
+        users = UsersRepository(MemoryDatabase())
+        item = UserBatchItem(name="Lakshita S", reg_no="25BDS0072", email="lakshita.s2025@vitstudent.ac.in")
+        account = SimpleNamespace(uid="existing-uid", email_verified=True, disabled=False)
+        with patch.object(auth, "create_user", side_effect=auth.EmailAlreadyExistsError("exists", None, None)), \
+             patch.object(auth, "get_user_by_email", return_value=account), \
+             patch.object(auth, "delete_user") as delete:
+            result = batch_create_users([item], users)
+
+        self.assertEqual((result.created, result.errors), (1, 0))
+        self.assertTrue(result.results[0].reconciled)
+        self.assertEqual(users.get_user("existing-uid").firebase_uid, "existing-uid")
+        self.assertEqual(len(users.db.items), 3)
+        delete.assert_not_called()
+
     def test_csv_validation_and_profile_creation(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "students.csv"

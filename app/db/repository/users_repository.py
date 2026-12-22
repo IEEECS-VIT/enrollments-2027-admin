@@ -211,6 +211,17 @@ class UsersRepository:
             ))
         return identities
 
+    def has_firebase_profile(self, firebase_uid: str) -> bool:
+        """Detect linked profiles, including malformed rows, with a consistent scan."""
+        items = self.db.scan(
+            Attr(self.db.PK).begins_with(self.PK_PREFIX)
+            & Attr(self.db.SK).eq(self.PROFILE_SK)
+            & Attr("firebase_uid").eq(firebase_uid),
+            limit=1,
+            consistent_read=True,
+        )
+        return bool(items)
+
     def get_users_by_ids(self, user_ids: set[str]) -> dict[str, User]:
         """Load valid profiles for a set of applications in batches."""
         items = self.db.batch_get((self._pk(uid), self.PROFILE_SK) for uid in user_ids)

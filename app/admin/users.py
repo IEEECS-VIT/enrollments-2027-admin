@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import logging
 from typing import Annotated
 from firebase_admin import auth as firebase_auth
 from pydantic import (
@@ -15,12 +16,14 @@ from pydantic import (
     model_validator,
 )
 
-from app.db import ConditionFailedError, Database
+from app.db import ConditionFailedError, Database, DatabaseError
 from app.db.models import User
 from app.db.repository import ApplicationsRepository, UsersRepository
 
 from .errors import AdminConflict, AdminResourceNotFound
 from .pagination import PageParams, matches, paginate
+
+logger = logging.getLogger(__name__)
 
 
 def _uppercase(value: object) -> object:
@@ -68,6 +71,7 @@ class BatchResult(BaseModel):
     status: str  # "created" | "skipped" | "error"
     user_id: str | None = None
     firebase_uid: str | None = None
+    reconciled: bool = False
     error: str | None = None
 
 
@@ -144,8 +148,32 @@ def _check_unique(user: User, users: UsersRepository) -> None:
             raise AdminConflict("user_already_exists")
 
 
+def _firebase_account(email: str, name: str, users: UsersRepository):
+    """Create an account or reuse a verified, enabled, unlinked account."""
+    try:
+        return firebase_auth.create_user(email=email, display_name=name), True
+    except firebase_auth.EmailAlreadyExistsError:
+        account = firebase_auth.get_user_by_email(email)
+        if not account.email_verified or account.disabled:
+            raise AdminConflict("firebase_account_requires_review")
+        if users.db.get_item(users._pk(account.uid), users.PROFILE_SK, consistent_read=True):
+            raise AdminConflict("firebase_account_requires_review")
+        if users.has_firebase_profile(account.uid):
+            raise AdminConflict("firebase_account_requires_review")
+        return account, False
+
+
+def _cleanup_new_account(uid: str) -> bool:
+    try:
+        firebase_auth.delete_user(uid)
+        return True
+    except Exception:
+        logger.exception("Failed to clean up newly created Firebase account %s", uid)
+        return False
+
+
 def create_user(payload: UserCreate, users: UsersRepository) -> User:
-    """Create a Firebase Authentication account, then write the profile to DynamoDB.
+    """Create or reconcile a Firebase account, then write its DynamoDB profile.
 
     The DynamoDB ``id`` is the Firebase ``uid``, so ``USER#<id>`` keys match the
     sign-in identity. The Firebase ``uid`` is also stored as ``firebase_uid`` on
@@ -154,14 +182,11 @@ def create_user(payload: UserCreate, users: UsersRepository) -> User:
     """
     now = datetime.now(timezone.utc)
 
-    # Create the Firebase account first so we can bind its UID to the profile.
-    try:
-        firebase_user = firebase_auth.create_user(
-            email=str(payload.email),
-            display_name=payload.name,
-        )
-    except firebase_auth.EmailAlreadyExistsError:
+    # Check legacy profiles before making any Firebase changes.
+    if any(reg == payload.reg_no or email == payload.email.casefold()
+           for _, reg, email in users.get_identities()):
         raise AdminConflict("user_already_exists")
+    firebase_user, created_account = _firebase_account(str(payload.email), payload.name, users)
 
     user = User(
         id=firebase_user.uid,
@@ -170,24 +195,24 @@ def create_user(payload: UserCreate, users: UsersRepository) -> User:
         firebase_uid=firebase_user.uid,
         **payload.model_dump(),
     )
-    _check_unique(user, users)
     try:
         users.create_user(user, reserve_identity=True)
     except ConditionFailedError as exc:
-        # Roll back the Firebase account if the profile write fails so we don't
-        # leave an orphaned Firebase user with no database profile.
-        try:
-            firebase_auth.delete_user(firebase_user.uid)
-        except Exception:
-            pass
-        raise AdminConflict("user_already_exists") from exc
+        if created_account and not _cleanup_new_account(firebase_user.uid):
+            raise AdminConflict("firebase_cleanup_requires_review") from exc
+        raise AdminConflict("user_create_conflict") from exc
+    except DatabaseError:
+        # A transport failure can occur after the transaction commits. Never
+        # delete the account when the outcome of the profile write is unknown.
+        logger.exception("Profile write outcome unknown for Firebase account %s", firebase_user.uid)
+        raise
     return user
 
 
 def batch_create_users(items: list[UserBatchItem], users: UsersRepository) -> BatchImportResult:
     """Create multiple student profiles from CSV import rows.
 
-    Each row creates a Firebase Authentication account, then writes a DynamoDB
+    Each row creates or reconciles a Firebase Authentication account, then writes a DynamoDB
     ``User`` profile bound to that Firebase UID. Profiles are created without a
     mobile number, so the student must complete onboarding (choose a username
     and mobile number) on first login before accessing student routes.
@@ -224,15 +249,16 @@ def batch_create_users(items: list[UserBatchItem], users: UsersRepository) -> Ba
             results.append(result)
             continue
 
-        # Create the Firebase account first.
         try:
-            firebase_user = firebase_auth.create_user(
-                email=str(item.email),
-                display_name=item.name,
-            )
-        except firebase_auth.EmailAlreadyExistsError:
+            firebase_user, created_account = _firebase_account(str(item.email), item.name, users)
+        except AdminConflict:
             result.status = "error"
-            result.error = "Firebase account already exists for this email"
+            result.error = "Existing Firebase account requires manual review"
+            errors += 1
+            results.append(result)
+            continue
+        except DatabaseError:
+            result.error = "Database lookup failed; retry or review before importing"
             errors += 1
             results.append(result)
             continue
@@ -253,13 +279,16 @@ def batch_create_users(items: list[UserBatchItem], users: UsersRepository) -> Ba
         try:
             users.create_user(user, reserve_identity=True)
         except ConditionFailedError:
-            # Roll back the Firebase account if the profile write fails.
-            try:
-                firebase_auth.delete_user(firebase_user.uid)
-            except Exception:
-                pass
             result.status = "error"
-            result.error = "Profile write conflict"
+            result.error = "Profile write conflict; retry or review existing reservations"
+            if created_account and not _cleanup_new_account(firebase_user.uid):
+                result.error += "; Firebase cleanup failed, manual review required"
+            errors += 1
+            results.append(result)
+            continue
+        except DatabaseError:
+            logger.exception("Profile write outcome unknown for Firebase account %s", firebase_user.uid)
+            result.error = "Profile write outcome unknown; review Firebase and DynamoDB before retrying"
             errors += 1
             results.append(result)
             continue
@@ -269,6 +298,7 @@ def batch_create_users(items: list[UserBatchItem], users: UsersRepository) -> Ba
         result.status = "created"
         result.user_id = user.id
         result.firebase_uid = firebase_user.uid
+        result.reconciled = not created_account
         created += 1
         results.append(result)
 

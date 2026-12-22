@@ -102,6 +102,9 @@ class AdminEndpointsTestCase(unittest.TestCase):
         )
         self._firebase_patch.start()
         self.addCleanup(self._firebase_patch.stop)
+        self._firebase_delete_patch = patch("firebase_admin.auth.delete_user")
+        self._firebase_delete_patch.start()
+        self.addCleanup(self._firebase_delete_patch.stop)
         self._seed()
 
     def _seed(self) -> None:

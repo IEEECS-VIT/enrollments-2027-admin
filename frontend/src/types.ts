@@ -88,7 +88,7 @@ export interface Admin {
 
 export type StudentInput = { name: string; email: string; reg_no: string; mobile_no?: string }
 export type Student = Omit<StudentInput, 'mobile_no'> & { id: string; mobile_no: string | null; username?: string | null }
-export type ImportResultRow = { row: number; name: string; reg_no: string; email: string, status: string, user_id?: string | null, firebase_uid?: string | null, error?: string | null }
+export type ImportResultRow = { row: number; name: string; reg_no: string; email: string, status: string, reconciled?: boolean, user_id?: string | null, firebase_uid?: string | null, error?: string | null }
 export type ImportResult = { created: number; skipped: number; errors: number; results: ImportResultRow[] }
 export type Decision = 'in_progress' | 'accepted' | 'rejected'
 export type Application = {

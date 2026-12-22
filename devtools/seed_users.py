@@ -68,6 +68,8 @@ def main(argv: list[str] | None = None) -> int:
         for outcome in result.results:
             if outcome.status != "created":
                 print(f"Row {rows[outcome.row - 1][0]}: {outcome.status}: {outcome.error}")
+            elif outcome.reconciled:
+                print(f"Row {rows[outcome.row - 1][0]}: created profile for existing Firebase account")
         print(f"Created: {result.created}; skipped: {result.skipped}; errors: {result.errors}; invalid: {invalid}")
         return int(bool(invalid or result.errors))
     except (OSError, ValueError) as exc:

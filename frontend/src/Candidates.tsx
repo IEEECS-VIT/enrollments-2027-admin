@@ -202,7 +202,7 @@ export default function Candidates() {
                       <td>{r.reg_no}</td>
                       <td>{r.email}</td>
                       <td className={r.status === 'created' ? 'text-ok' : r.status === 'skipped' ? 'text-warn' : 'text-error'}>
-                        {r.status}
+                        {r.reconciled ? 'created (existing account)' : r.status}
                       </td>
                       <td>{r.error || (r.user_id ? `UID ${r.user_id}` : '')}</td>
                     </tr>
