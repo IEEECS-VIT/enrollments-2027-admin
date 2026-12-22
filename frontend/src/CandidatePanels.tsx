@@ -25,7 +25,7 @@ export function StudentForm({ student, close, saved }: {
     const form = new FormData(e.currentTarget)
     const value = (key: string) => String(form.get(key) ?? '').trim()
     const fields: StudentInput = { name: value('name'), email: value('email'),
-      reg_no: value('reg_no').toUpperCase(), mobile_no: value('mobile_no') }
+      reg_no: value('reg_no').toUpperCase(), ...(student && { mobile_no: value('mobile_no') }) }
     const changes = Object.fromEntries(Object.entries(fields).filter(([k,v]) =>
       v && v !== student?.[k as keyof StudentInput]))
     if (!Object.keys(changes).length) return close()
@@ -41,8 +41,8 @@ export function StudentForm({ student, close, saved }: {
       <label className="field">Full name<input required name="name" maxLength={255} pattern=".*\S.*" defaultValue={student?.name}/></label>
       <label className="field">Registration number<input required name="reg_no" pattern="[0-9]{2}[a-zA-Z]{3}[0-9]{4}" placeholder="25BCE1234" defaultValue={student?.reg_no}/></label>
       <label className="field">Email<input name="email" required type="email" defaultValue={student?.email}/></label>
-      <label className="field">Mobile number<input name="mobile_no" type="tel" pattern="(\+91)?[0-9]{10}" required={!student || !!student.mobile_no}
-        placeholder="10 digits, optional +91" defaultValue={student?.mobile_no ?? ''}/></label>
+      {student && <label className="field">Mobile number<input name="mobile_no" type="tel" pattern="(\+91)?[0-9]{10}" required={!!student.mobile_no}
+        placeholder="10 digits, optional +91" defaultValue={student.mobile_no ?? ''}/></label>}
       {action.error && <p role="alert" className="error">{action.error}</p>}
       <div className="form-actions"><button type="button" className="btn" disabled={action.pending} onClick={close}>Cancel</button>
         <button className="btn primary" disabled={action.pending}>{student ? 'Save profile' : 'Add student'}</button></div>

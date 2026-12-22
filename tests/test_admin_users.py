@@ -88,6 +88,15 @@ class AdminUserTests(AdminEndpointsTestCase):
         profiles = self.users.get_users_by_ids({"u1", "u2", "missing"})
         self.assertEqual(set(profiles), {"u1", "u2"})
 
+    def test_create_without_mobile_and_add_it_later(self):
+        payload = {key: value for key, value in STUDENT.items() if key != "mobile_no"}
+        student = self.check(self.client.post("/admin/user", json=payload), 201)
+        self.assertIsNone(student["mobile_no"])
+        self.assertIsNone(self.users.get_user(student["id"]).mobile_no)
+        updated = self.check(self.client.put(
+            f"/admin/user/{student['id']}", json={"mobile_no": STUDENT["mobile_no"]}
+        ), 200)
+        self.assertEqual(updated["mobile_no"], STUDENT["mobile_no"])
     def test_malformed_profile_is_skipped_but_still_blocks_duplicates(self):
         # A hand-edited row: single-underscore date tags and a stray space in a key.
         self.db.items[("USER#bad", "PROFILE")] = {
@@ -146,7 +155,8 @@ class AdminUserTests(AdminEndpointsTestCase):
         for key in STUDENT:
             payload = STUDENT.copy()
             del payload[key]
-            self.check(self.client.post("/admin/user", json=payload), 422)
+            if key != "mobile_no":
+                self.check(self.client.post("/admin/user", json=payload), 422)
             self.check(self.client.put("/admin/user/u1", json={key: None}), 422)
         self.check(self.client.put("/admin/user/u1", json={}), 422)
         for changes in (

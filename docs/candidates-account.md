@@ -21,7 +21,7 @@ The **Admins** page at `/admins` and its API require `god`. **Account** only sho
 | Candidate directory | `GET /admin/candidates` | One row per student with matching applications. Grouping happens before pagination. |
 | Candidate profile | `GET /admin/candidates/{user_id}` | Returns the profile and all applications for this cycle. A preloaded student may have an empty list. |
 | All student profiles | `GET /admin/users` | Includes preloaded students across cycles. Supports exact `reg_no` and `email` filters. |
-| Manage a student | `POST /admin/user` and `GET`, `PUT`, or `DELETE /admin/user/{id}` | Create with `name`, `reg_no`, `email`, and `mobile_no`. A student who has applied in any cycle cannot be deleted. |
+| Manage a student | `POST /admin/user` and `GET`, `PUT`, or `DELETE /admin/user/{id}` | Create with `name`, `reg_no`, and `email`; `mobile_no` is optional. Students without a mobile number supply one during onboarding. A student who has applied in any cycle cannot be deleted. |
 | Application list | `GET /admin/applications` | One row per application. |
 | Application detail | `GET /admin/applications/{application_id}` | Profile, domain, attempts, and round results. |
 | Final decision | `PUT /admin/applications/{application_id}` | Send `status` and the last seen `expected_status` to detect concurrent decisions. |

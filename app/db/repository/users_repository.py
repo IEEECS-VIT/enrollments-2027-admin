@@ -61,15 +61,17 @@ class UsersRepository:
         item: dict[str, Any] = {
             self.db.PK: self._pk(user.id),
             self.db.SK: self.PROFILE_SK,
-            "username": user.username,
             "name": user.name,
             "reg_no": user.reg_no,
             "email": str(user.email),
-            "mobile_no": user.mobile_no,
             "firebase_uid": user.firebase_uid,
             "created_at": user.created_at,
             "last_modified_at": user.last_modified_at,
         }
+        if user.username is not None:
+            item["username"] = user.username
+        if user.mobile_no is not None:
+            item["mobile_no"] = user.mobile_no
         # Sparse GSI5: omit string index keys when firebase_uid is None/empty so DynamoDB accepts preloaded users.
         if user.firebase_uid:
             item[self.GSI5_PK] = self._gsi5_pk(user.firebase_uid)
@@ -243,7 +245,7 @@ class UsersRepository:
             "ConditionExpression": "last_modified_at = :version",
             "UpdateExpression": (
                 "SET #name = :name, reg_no = :reg_no, email = :email, "
-                "mobile_no = :mobile_no, last_modified_at = :modified"
+                "last_modified_at = :modified"
             ),
             "ExpressionAttributeNames": {"#name": "name"},
             "ExpressionAttributeValues": {
@@ -251,10 +253,12 @@ class UsersRepository:
                 ":name": updated.name,
                 ":reg_no": updated.reg_no,
                 ":email": str(updated.email),
-                ":mobile_no": updated.mobile_no,
                 ":modified": updated.last_modified_at,
             },
         }
+        if updated.mobile_no is not None:
+            update["UpdateExpression"] += ", mobile_no = :mobile_no"
+            update["ExpressionAttributeValues"][":mobile_no"] = updated.mobile_no
         self.db.transact_write([
             {"Update": update},
             *self._identity_writes(current, release=True, keep=updated),

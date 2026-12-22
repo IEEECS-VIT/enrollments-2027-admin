@@ -373,8 +373,8 @@ export const demoApi: Api = {
     const state = read()
     const profiles = students(state)
     const current = id ? required(profiles.find(s => s.id === id), 'Student') : null
-    const user = { ...current, ...input, id: id ?? crypto.randomUUID() } as Student
-    if (!user.name || !user.email || !user.reg_no || (!current && !user.mobile_no))
+    const user = { mobile_no: null, ...current, ...input, id: id ?? crypto.randomUUID() } as Student
+    if (!user.name || !user.email || !user.reg_no)
       throw new ApiError(422, 'Complete all required fields.')
     if (profiles.some(s => s.id !== id && (s.email.toLowerCase() === user.email.toLowerCase() || s.reg_no === user.reg_no)))
       throw new ApiError(409, 'That email or registration number is already in use.')
