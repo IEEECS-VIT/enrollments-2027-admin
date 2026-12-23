@@ -19,12 +19,15 @@ The **Admins** page at `/admins` and its API require `god`. **Account** only sho
 | Screen or action | Request | Behavior |
 | --- | --- | --- |
 | Candidate directory | `GET /admin/candidates` | One row per student with matching applications. Grouping happens before pagination. |
+| Export contacts | `GET /admin/candidates/export` | Super admins only. Use `selection=accepted` for final decisions or `selection=qualified&round=1` for a round. |
 | Candidate profile | `GET /admin/candidates/{user_id}` | Returns the profile and all applications for this cycle. A preloaded student may have an empty list. |
 | All student profiles | `GET /admin/users` | Includes preloaded students across cycles. Supports exact `reg_no` and `email` filters. |
 | Manage a student | `POST /admin/user` and `GET`, `PUT`, or `DELETE /admin/user/{id}` | Create with `name`, `reg_no`, and `email`; `mobile_no` is optional. Students without a mobile number supply one during onboarding. A student who has applied in any cycle cannot be deleted. |
 | Application list | `GET /admin/applications` | One row per application. |
 | Application detail | `GET /admin/applications/{application_id}` | Profile, domain, attempts, and round results. |
 | Final decision | `PUT /admin/applications/{application_id}` | Send `status` and the last seen `expected_status` to detect concurrent decisions. |
+
+**Candidates → Applicants → Export CSV** covers the current recruitment cycle across all pages. The export uses its own optional `domain` and `subdomain` filters. Set `preview=true` to see unique student and row counts and the number of missing profiles skipped. A student selected in two subdomains has two rows. Rows are grouped by subdomain and sorted by student name within each group. Missing mobile numbers are left blank. Keep downloaded files private because they contain contact details.
 
 Lists accept `q`, `page` (starting at 1), and `page_size` (default 25, maximum 100). Candidate and application lists also accept `domain`, `subdomain`, and `status` (`in_progress`, `accepted`, or `rejected`). A candidate row contains `cycle`, `user_id`, `user`, and only the matching `applications`. The profile can be null for a legacy application with no remaining user record.
 

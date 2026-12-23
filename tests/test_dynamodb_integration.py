@@ -9,6 +9,7 @@ import re
 import unittest
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -279,6 +280,10 @@ class AdminDynamoDBTests(unittest.TestCase):
 
     def setUp(self):
         self.db = self.enterContext(local_database())
+        # These tests exercise DynamoDB identity reservations, without a Firebase project.
+        self.enterContext(patch("app.admin.users.firebase_auth.create_user",
+                                side_effect=lambda **kwargs: SimpleNamespace(uid=uuid4().hex)))
+        self.enterContext(patch("app.admin.users.firebase_auth.delete_user"))
         self.users = UsersRepository(self.db)
         self.applications = ApplicationsRepository(self.db)
         now = datetime.now(timezone.utc)

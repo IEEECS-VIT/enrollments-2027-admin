@@ -1,4 +1,45 @@
 import { expect, test } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+
+test('CSV covers both selection types and groups distinct tracks without losing repeat students', async ({page}) => {
+  await page.goto('/candidates/applicants')
+  await page.evaluate(async () => {
+    const path = '/src/demo.ts'
+    const { demoApi } = await import(path)
+    for (const id of ['APP-104', 'APP-108', 'APP-126']) await demoApi.decide(id, 'accepted', 'in_progress')
+  })
+  await page.getByLabel('Subdomain').selectOption('WEB')
+  await page.getByRole('button', {name: 'Export CSV'}).click()
+  const modal = page.getByRole('dialog', {name: 'Export CSV'})
+  const download = modal.getByRole('button', {name: 'Download CSV'})
+  await expect(modal).toContainText('1 student · 1 CSV row')
+  await modal.getByLabel('Subdomain').selectOption('')
+  await expect(modal).toContainText('2 students · 3 CSV rows')
+  const pending = page.waitForEvent('download')
+  await download.click()
+  const file = await pending
+  expect(file.suggestedFilename()).toBe('students-2027-accepted.csv')
+  const lines = (await readFile(await file.path(), 'utf8')).trim().split(/\r?\n/)
+  expect(lines).toHaveLength(4)
+  expect(lines[1]).toContain('Competitive Coding')
+  expect(lines[2]).toContain('Competitive Coding')
+  expect(lines[3]).toContain('Web Development')
+  expect(lines.filter(line => line.includes('student104@example.com'))).toHaveLength(2)
+  await page.setViewportSize({width: 375, height: 760})
+  await page.getByRole('button', {name: 'Export CSV'}).click()
+  await modal.getByLabel('Selection').selectOption('qualified')
+  await modal.getByLabel('Subdomain').selectOption('')
+  await expect(modal).toContainText('2 students · 2 CSV rows')
+  const round = modal.getByRole('combobox', {name: 'Round', exact: true})
+  await round.selectOption('2')
+  await expect(modal).toContainText('No matching students')
+  await expect(download).toBeDisabled()
+  await round.selectOption('1')
+  await modal.getByRole('combobox', {name: 'Domain', exact: true}).selectOption('DESIGN')
+  await expect(modal.getByLabel('Subdomain').locator('option')).toHaveCount(3)
+  await expect(modal).toContainText('No matching students')
+  expect(await modal.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
+})
 
 test('Candidates opens on Evaluation and shows three tabs in order', async ({page}) => {
   await page.goto('/candidates')

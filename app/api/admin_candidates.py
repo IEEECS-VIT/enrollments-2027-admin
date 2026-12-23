@@ -1,17 +1,25 @@
 """Admin-only candidate directory grouped by student."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query, Response
+from pydantic import BaseModel
 
 from app.admin import candidates as service
+from app.admin.candidate_export import Selection, contacts_csv, selected_contacts
 from app.admin.candidates import Candidate
 from app.admin.errors import http_errors
 from app.admin.pagination import CodeFilter, Identifier, Page, PageParams
-from app.auth.dependencies import get_current_admin
+from app.auth.dependencies import get_current_admin, require_god
 from app.config import Settings
 from app.db.models import ApplicationStatus
-from app.db.repository import ApplicationsRepository, UsersRepository
+from app.db.repository import (
+    ApplicationsRepository, DomainsRepository, ResultsRepository,
+    RoundsRepository, UsersRepository,
+)
 from app.dependencies import (
     get_applications_repository,
+    get_domains_repository,
+    get_results_repository,
+    get_rounds_repository,
     get_runtime_settings,
     get_users_repository,
 )
@@ -41,6 +49,53 @@ def list_candidates(
     with http_errors():
         return service.list_candidates(
             settings.current_cycle, params, applications, users, domain, subdomain, status
+        )
+
+
+class ExportPreview(BaseModel):
+    students: int
+    rows: int
+    missing_profiles: int
+
+
+@router.get(
+    "/export", dependencies=[Depends(require_god)], response_model=ExportPreview,
+    responses={200: {"content": {"text/csv": {"schema": {"type": "string"}}}}},
+)
+def export_candidates(
+    response: Response,
+    selection: Selection,
+    round_number: int | None = Query(None, alias="round", ge=1),
+    domain: CodeFilter = None,
+    subdomain: CodeFilter = None,
+    preview: bool = False,
+    settings: Settings = Depends(get_runtime_settings),
+    applications: ApplicationsRepository = Depends(get_applications_repository),
+    results: ResultsRepository = Depends(get_results_repository),
+    rounds: RoundsRepository = Depends(get_rounds_repository),
+    users: UsersRepository = Depends(get_users_repository),
+    domains: DomainsRepository = Depends(get_domains_repository),
+):
+    """Download all selected contacts or request just the counts with preview=true."""
+    with http_errors():
+        cycle = settings.current_cycle
+        tracks, profiles = selected_contacts(
+            cycle, selection, round_number, domain, subdomain, applications, results, rounds, users
+        )
+        response.headers["Cache-Control"] = "private, no-store"
+        if preview:
+            return ExportPreview(
+                students=len(profiles),
+                rows=sum(uid in profiles for _, _, uid in tracks),
+                missing_profiles=len({uid for _, _, uid in tracks if uid not in profiles}),
+            )
+        suffix = f"-round-{round_number}" if round_number else ""
+        return Response(
+            contacts_csv(tracks, profiles, domains), media_type="text/csv",
+            headers={
+                "Cache-Control": "private, no-store",
+                "Content-Disposition": f'attachment; filename="students-{cycle}-{selection}{suffix}.csv"',
+            },
         )
 
 

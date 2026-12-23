@@ -1,5 +1,6 @@
 // Run via check_portal.py. All writes must go to its disposable database.
 import { chromium, expect } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import { initializeApp } from 'firebase/app'
 import { connectAuthEmulator, getAuth, GoogleAuthProvider, signInWithCredential, signOut } from 'firebase/auth'
 import { createServer } from 'vite'
@@ -103,6 +104,7 @@ async function checkSetup() {
       else reject(new Error('Failed to restore the admin session'))
     })
   })
+  await api.importStudents(new File(['name,reg_no,email\n'], 'empty.csv', {type: 'text/csv'}))
   const domain = { code: 'EXTRA', name: 'Extra domain', desc: 'new' }
   const child = { code: 'ONE', name: 'Extra track', desc: 'new' }
   await api.saveDomain(domain, false)
@@ -182,6 +184,7 @@ async function checkRegularAdmin(owner) {
   await expect(draft).toHaveCount(0)
   await go('/candidates/applicants?student=STU-112')
   await expect(dialog).toContainText('Rohan Kapoor')
+  await expect(page.locator('main button').filter({hasText: 'Export CSV'})).toHaveCount(0)
   await expect(button('Edit profile')).toHaveCount(0)
   await page.getByText('APP-112', {exact: true}).click()
   await expect(dialog).toContainText('Final decision')
@@ -271,6 +274,7 @@ async function checkPortal(page, student) {
     const login = await studentRequest(reviewer, 'admin/login', 'POST')
     expect(login.user.role).toBe('admin')
     await studentRequest(reviewer, 'admin/admins', 'GET', undefined, 403)
+    await studentRequest(reviewer, 'admin/candidates/export?selection=accepted', 'GET', undefined, 403)
     await studentRequest(reviewer, 'admin/admins', 'POST', {name: 'Denied', email: 'denied@example.com'}, 403)
   } finally {
     await signOut(reviewer)
@@ -292,6 +296,16 @@ async function checkPortal(page, student) {
   await button('Accepted').click()
   await button('Confirm decision').click()
   await expect(button('Accepted')).toBeDisabled()
+  await go('/candidates/applicants')
+  await button('Export CSV').click()
+  await expect(dialog).toContainText('1 student · 1 CSV row')
+  const downloading = page.waitForEvent('download')
+  await button('Download CSV').click()
+  const file = await downloading
+  expect(file.suggestedFilename()).toBe('students-2027-accepted.csv')
+  const csv = await readFile(await file.path(), 'utf8')
+  expect(csv).toContain('Aarav Mehta,25BCE0104,student104@example.com,,Technical,Web Development')
+  expect(csv.trim().split('\n')).toHaveLength(2)
   await go('/candidates/applications')
   await page.getByLabel('Decision').selectOption('accepted')
   await expect(rows).toHaveCount(1)

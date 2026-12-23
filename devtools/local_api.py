@@ -109,6 +109,8 @@ def prepare_local_admins(db: Database) -> None:
 
 def seed(db: Database, *, student_uid: str | None = None) -> None:
     """Populate only a new local table with synthetic applications and quiz data."""
+    if os.environ.get("FIREBASE_AUTH_EMULATOR_HOST") != "127.0.0.1:9099":
+        raise RuntimeError("Local fixtures require the Firebase Auth Emulator.")
     if db.table.meta.client.meta.endpoint_url != "http://127.0.0.1:18000":
         raise RuntimeError("Local fixtures require DynamoDB Local.")
     now = datetime.now(timezone.utc)
@@ -154,12 +156,12 @@ def seed(db: Database, *, student_uid: str | None = None) -> None:
         if name:
             email = f"student{n}@example.com"
             try:
-                firebase_user = firebase_auth.create_user(
+                firebase_user = auth.create_user(
                     email=email,
                     display_name=name,
                 )
-            except firebase_auth.EmailAlreadyExistsError:
-                firebase_user = firebase_auth.get_user_by_email(email)
+            except auth.EmailAlreadyExistsError:
+                firebase_user = auth.get_user_by_email(email)
             UsersRepository(db).create_user(User(
                 id=owner, name=name, reg_no=f"25BCE{n:04d}", email=email, **stamps,
                 firebase_uid=firebase_user.uid,

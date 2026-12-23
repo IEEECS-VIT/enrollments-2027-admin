@@ -119,6 +119,7 @@ export type Review = Submission & {
   can_score: boolean
 }
 export type Filters = Record<string, string>
+export type ExportPreview = { students: number; rows: number; missing_profiles: number }
 export type Page<T> = { items: T[]; page: number; total_pages: number; total: number; page_size: number }
 
 export interface AccountCounts {
@@ -133,6 +134,8 @@ export interface Api {
   changeRole(target: Admin, role: AdminRole): Promise<void>
   logout(): Promise<void>
   candidates(filters: Filters): Promise<Page<Candidate>>
+  previewContacts(filters: Filters): Promise<ExportPreview>
+  exportContacts(filters: Filters): Promise<Blob>
   candidate(id: string): Promise<Candidate>
   students(filters: Filters): Promise<Page<Student>>
   saveStudent(input: Partial<StudentInput>, id?: string): Promise<Student>

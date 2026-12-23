@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUpRight, ChevronLeft, ChevronRight, Download, Plus, Search } from 'lucide-react'
+import { ArrowUpRight, ChevronLeft, ChevronRight, Download, Plus, Search, Upload } from 'lucide-react'
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAction, useApi, useCatalog, useIsGod, useSettings } from './portal'
 import { Confirm, Modal, PageHeading, roundName } from './ui'
 import { ApplicationPanel, ProfilePanel, ReviewPanel, StudentForm, decisionLabels } from './CandidatePanels'
+import ContactExport from './ContactExport'
 import type { Application, Filters, ImportResult, Page, Round, Student } from './types'
 import './candidates.css'
 
@@ -22,6 +23,7 @@ export default function Candidates() {
   const [q, setSearch] = useState('')
   const [adding, setAdding] = useState(false)
   const [importing, setImporting] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const [importResult, setImportResult] = useState<ImportResult | null>(null)
   const [importError, setImportError] = useState('')
   const users = tab === 'users'
@@ -115,8 +117,11 @@ export default function Candidates() {
           <div className="candidate-actions">
             <button className="btn primary" onClick={() => setAdding(true)}><Plus size={17}/> Add student</button>
             <button className="btn" disabled={importing} onClick={() => document.getElementById('csv-import')?.click()}>
-              <Download size={17}/> Import CSV{importing ? '…' : ''}
+              <Upload size={17}/> Import CSV{importing ? '…' : ''}
             </button>
+            {tab === 'applicants' && <button className="btn" onClick={() => setExporting(true)}>
+              <Download size={17}/> Export CSV
+            </button>}
           </div>
           <input id="csv-import" type="file" accept=".csv" hidden onChange={e => {
             const file = e.target.files?.[0]
@@ -178,6 +183,7 @@ export default function Candidates() {
         </>}
     </section>
     {isGod && adding && <StudentForm close={() => setAdding(false)} saved={id => {setAdding(false); update({student: id})}}/>}
+    {isGod && exporting && tab === 'applicants' && <ContactExport initialSubdomain={sub} close={() => setExporting(false)} />}
     {importResult && (
       <Modal title="CSV import results" onClose={() => setImportResult(null)}>
         <div className="form-stack">

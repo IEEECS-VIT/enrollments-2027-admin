@@ -1,6 +1,6 @@
 import { demoApi } from './demo'
 import { apiBase } from './runtime'
-import type { AccountCounts, Candidate, Detail, Filters, ImportResult, Page, Review, Student, Submission, Summary } from './types'
+import type { AccountCounts, Candidate, Detail, ExportPreview, Filters, ImportResult, Page, Review, Student, Submission, Summary } from './types'
 import { ApiError, type Admin, type Api, type Config, type CutoffResult, type Domain, type EnrollmentSettings, type Question, type Round, type RoundResult } from './types'
 
 export { ApiError, type Api } from './types'
@@ -96,7 +96,7 @@ export function createApi(getToken: (() => Promise<string>) | null): Api {
   if (!getToken) return demoApi
   const session = new AbortController()
 
-  async function request<T>(path: string, method = 'GET', body?: unknown, version?: string | null): Promise<T> {
+  async function send(path: string, method = 'GET', body?: unknown, version?: string | null): Promise<Response> {
     const headers = new Headers()
     const isFormData = body instanceof FormData
     if (!isFormData) headers.set('Content-Type', 'application/json')
@@ -116,12 +116,18 @@ export function createApi(getToken: (() => Promise<string>) | null): Api {
     } catch {
       throw new ApiError(0, 'Could not reach the enrollment server. Check your connection and try again.')
     }
-    if (response.status === 204) return undefined as T
-    const data = await response.json().catch(() => null)
     if (!response.ok) {
+      const data = await response.json().catch(() => null)
       if (data?.detail === 'permission_denied') window.dispatchEvent(new Event('refresh-access'))
       throw new ApiError(response.status, detailMessage(data?.detail, response.status), data?.detail)
     }
+    return response
+  }
+
+  async function request<T>(path: string, method = 'GET', body?: unknown, version?: string | null): Promise<T> {
+    const response = await send(path, method, body, version)
+    if (response.status === 204) return undefined as T
+    const data = await response.json().catch(() => null)
     if (data === null) throw new ApiError(502, 'Unexpected server response. Check the API address.')
     return data
   }
@@ -139,6 +145,13 @@ export function createApi(getToken: (() => Promise<string>) | null): Api {
       return write('/admin/logout', 'POST')
     },
     candidates: filters => list<Candidate>('candidates', filters),
+    previewContacts: filters => request<ExportPreview>('/admin/candidates/export?' + new URLSearchParams({ ...filters, preview: 'true' })),
+    async exportContacts(filters) {
+      const response = await send('/admin/candidates/export?' + new URLSearchParams(filters))
+      if (!response.headers.get('Content-Type')?.startsWith('text/csv'))
+        throw new ApiError(502, 'Expected a CSV file from the server.')
+      return response.blob()
+    },
     admins: () => request<Admin[]>('/admin/admins'),
     addAdmin: input => request<Admin>('/admin/admins', 'POST', input),
     changeRole: (target, role) => write('/admin/admins/' + segment(target.id) + '/role', 'PUT', {

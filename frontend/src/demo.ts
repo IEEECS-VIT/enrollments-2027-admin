@@ -291,6 +291,29 @@ function demoApps(state: State): Summary[] {
   return [...apps.values()].sort((a,b) => a.id.localeCompare(b.id))
 }
 
+function selectedContacts(filters: Filters) {
+  const state = read()
+  const qualified = new Set(state.results.filter(r =>
+    r.round_number === Number(filters.round) && r.status === 'qualified').map(r => r.application_id))
+  const contacts = new Map<string, { id: string; fields: string[] }>()
+  const missing = new Set<string>()
+  for (const app of demoApps(state)) {
+    if (filters.selection === 'accepted' ? app.status !== 'accepted' : !qualified.has(app.id)) continue
+    if (!search(filters, app.user, app)) continue
+    const { user, domain_code, subdomain_code } = app
+    if (!user) { missing.add(app.user_id); continue }
+    const domain = state.domains.find(d => d.code === domain_code)
+    const sub = domain?.subdomains.find(s => s.code === subdomain_code)
+    contacts.set(JSON.stringify([domain_code, subdomain_code, user.id]), {
+      id: user.id, fields: [user.name, user.reg_no, user.email, user.mobile_no ?? '',
+        domain?.name ?? domain_code, sub?.name ?? subdomain_code],
+    })
+  }
+  const rows = [...contacts.values()].sort((a, b) =>
+    a.fields[5].localeCompare(b.fields[5]) || a.fields[0].localeCompare(b.fields[0]))
+  return { rows, missing_profiles: missing.size }
+}
+
 function search(filters: Filters, user: Student | null, app?: Summary) {
   return (!filters.domain || filters.domain === app?.domain_code) &&
     (!filters.subdomain || filters.subdomain === app?.subdomain_code) &&
@@ -362,6 +385,20 @@ export const demoApi: Api = {
       const applications = apps.filter(a => a.user_id === user_id)
       return { user_id, cycle, applications, user: applications[0].user }
     }), filters)
+  },
+  async previewContacts(filters) {
+    const {rows, missing_profiles} = selectedContacts(filters)
+    return {students: new Set(rows.map(row => row.id)).size, rows: rows.length, missing_profiles}
+  },
+  async exportContacts(filters) {
+    const {rows} = selectedContacts(filters)
+    const cell = (value: string, index: number) => {
+      const phone = index === 3 && /^\+91\d{10}$/.test(value)
+      const prefix = !phone && /^(?:\s*[=+@-]|[\t\r\n])/.test(value) ? "'" : ''
+      return '"' + prefix + value.replaceAll('"', '""') + '"'
+    }
+    const lines = rows.map(row => row.fields.map(cell).join(','))
+    return new Blob(['\uFEFFName,Registration No.,Email,Mobile,Domain,Subdomain\r\n', lines.join('\r\n')], {type: 'text/csv'})
   },
   async candidate(id) {
     const state = read()
