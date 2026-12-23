@@ -1,7 +1,7 @@
 import { demoApi } from './demo'
 import { apiBase } from './runtime'
 import type { AccountCounts, Candidate, Detail, ExportPreview, Filters, ImportResult, Page, Review, Student, Submission, Summary } from './types'
-import { ApiError, type Admin, type Api, type Config, type CutoffResult, type Domain, type EnrollmentSettings, type Question, type Round, type RoundResult } from './types'
+import { ApiError, type Admin, type Api, type Config, type CutoffResult, type Domain, type EnrollmentSettings, type Question, type Round, type RoundConfig, type RoundResult } from './types'
 
 export { ApiError, type Api } from './types'
 
@@ -34,6 +34,9 @@ const messages: Record<string, string> = {
   subdomain_in_use: 'This subdomain has applications or questions on file and cannot be deleted.',
   another_round_active: 'Close the active round before starting another one.',
   invalid_status_transition: 'This status change is unavailable. Refresh the rounds list.',
+  round_has_configurations: 'Remove the round configurations first.',
+  round_config_changed: 'The configuration or round changed. Refresh and review before saving.',
+  round_config_exists: 'A configuration already exists. Refresh and review it.',
   round_has_questions: 'Remove the questions from this round first.',
   round_not_draft: 'Only draft rounds allow this action.',
   flags_changed: 'Another admin updated the settings. Review the latest values before saving again.',
@@ -187,6 +190,9 @@ export function createApi(getToken: (() => Promise<string>) | null): Api {
     counts: () => request<AccountCounts>('/admin/counts'),
     domains: () => request<Domain[]>('/admin/domains'),
     rounds: () => request<Round[]>('/admin/rounds'),
+    roundConfigs: round => request<RoundConfig[]>(`/admin/round/${round}/configurations`),
+    saveRoundConfig: (round, code, mcq, subjective, version) => write(`/admin/round/${round}/configurations/${segment(code)}`, version ? 'PUT' : 'POST', { mcq_count: mcq, subjective_count: subjective, last_modified_at: version ?? null }),
+    deleteRoundConfig: (round, code, version) => write(`/admin/round/${round}/configurations/${segment(code)}`, 'DELETE', { last_modified_at: version }),
     questions: (round, subdomain) =>
       request<Question[]>('/admin/questions' + questionParams(round, subdomain)),
 

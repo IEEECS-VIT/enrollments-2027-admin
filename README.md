@@ -163,3 +163,27 @@ npm test
 
 
 
+
+## Seed questions from CSV
+
+Use Python 3 to seed the current cycle through the admin API. The deployed
+round and subdomain must already exist. By default the script reads
+`web_mcq_seed.csv` and `web_written_seed.csv` from the repository root:
+
+```bash
+python3 devtools/seed_questions.py --url https://your-api.example.com --dry-run
+python3 devtools/seed_questions.py --url https://your-api.example.com
+```
+
+Enter an admin bearer token at the private prompt. `--token TOKEN` is also
+available, but command-line arguments may be visible to other users or saved in
+shell history. Supply CSV paths after the options to use different files. The
+URL is the API base URL, including any deployment path prefix.
+
+The script validates all input, checks existing questions, and skips exact
+matches. If the same question text in the same round and subdomain has
+changed content, it stops before creating anything; resolve the conflict in
+the admin panel before retrying. It stops on the first request failure. A
+network failure during creation can leave the result uncertain: check the
+admin panel before rerunning. Reruns check the server again, but concurrent
+runs can still create duplicates.

@@ -23,6 +23,7 @@ import Dashboard from './Dashboard'
 import Domains from './Domains'
 import Rounds from './Rounds'
 import Questions from './Questions'
+import RoundConfigs from './RoundConfigs'
 import Results from './Results'
 import Settings from './Settings'
 import Candidates from './Candidates'
@@ -35,6 +36,7 @@ const links = [
   { url: '/domains', title: 'Domains', icon: Shapes, section: 'Recruitment setup' },
   { url: '/rounds', title: 'Rounds', icon: ListMusic },
   { url: '/questions', title: 'Question bank', icon: BookOpen },
+  { url: '/round-configurations', title: 'Round configuration', icon: SettingsIcon },
   { url: '/candidates', title: 'Candidates', icon: Users, section: 'Evaluation' },
   { url: '/results', title: 'Results', icon: Trophy },
   { url: '/settings', title: 'Settings', icon: SettingsIcon, section: 'Portal' },
@@ -204,6 +206,7 @@ export default function Shell() {
               <Route path="/domains" element={<Domains />} />
               <Route path="/rounds" element={<Rounds />} />
               <Route path="/questions" element={<Questions />} />
+              <Route path="/round-configurations" element={<RoundConfigs key={data.config.current_cycle} />} />
               <Route path="/candidates/:tab?" element={<Candidates key={data.config.current_cycle + pathname} />} />
               <Route path="/profile" element={<Profile />} />
               {admin.role === 'god' && <Route path="/admins" element={<Admins />} />}

@@ -276,7 +276,7 @@ class RoundsRepository:
         )
         return round_
 
-    def delete_round(self, cycle: int, number: int) -> None:
+    def delete_round(self, cycle: int, number: int, version: datetime | None = None) -> None:
         """Delete a round, provided it is still a draft.
 
         Args:
@@ -290,5 +290,5 @@ class RoundsRepository:
         self.db.delete_item(
             self._pk(cycle),
             self._sk(number),
-            condition=Attr("status").eq(RoundStatus.DRAFT.value),
+            condition=Attr("status").eq(RoundStatus.DRAFT.value) & (Attr("last_modified_at").eq(self.db.to_dynamo(version)) if version else Attr("PK").exists()),
         )

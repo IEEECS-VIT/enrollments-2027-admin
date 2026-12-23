@@ -113,7 +113,7 @@ class RoundQuestionConfigRepository:
             record exists (callers fall back to defaults).
         """
         item = self.db.get_item(
-            self._pk(cycle, round_number), self._sk(subdomain_code)
+            self._pk(cycle, round_number), self._sk(subdomain_code), consistent_read=True
         )
         return self._from_item(item) if item is not None else None
 
@@ -131,7 +131,7 @@ class RoundQuestionConfigRepository:
             when none exist.
         """
         items = self.db.query(
-            self._pk(cycle, round_number), sk_begins_with="SUBDOMAIN#"
+            self._pk(cycle, round_number), sk_begins_with="SUBDOMAIN#", consistent_read=True
         )
         return [self._from_item(item) for item in items]
 

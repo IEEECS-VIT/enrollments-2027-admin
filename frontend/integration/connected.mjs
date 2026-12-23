@@ -116,6 +116,15 @@ async function checkSetup() {
     throw new Error('Catalog update failed')
 
   await api.createRound(4)
+  await api.saveRoundConfig(4, 'ONE', 0, 1)
+  const [config] = await api.roundConfigs(4)
+  if (config?.subjective_count !== 1) throw new Error('Configuration create failed')
+  await api.saveRoundConfig(4, 'ONE', 1, 2, config.last_modified_at)
+  const [updatedConfig] = await api.roundConfigs(4)
+  if (updatedConfig?.mcq_count !== 1 || updatedConfig.subjective_count !== 2)
+    throw new Error('Configuration edit failed')
+  await api.deleteRoundConfig(4, 'ONE', updatedConfig.last_modified_at)
+  if ((await api.roundConfigs(4)).length) throw new Error('Configuration removal failed')
   const question = {
     question: 'Describe your project', type: 'subjective', round: 4, subdomain: 'ONE',
     timed: false, time_seconds: null, options: null, correct: null,

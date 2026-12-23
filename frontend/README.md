@@ -19,6 +19,7 @@ The API returns the registered account's role on sign-in and session restore. Li
 | Section | Admin | Super admin (`god`) |
 | --- | --- | --- |
 | Dashboard, domains, rounds, settings | View | Manage setup and publication |
+| Round configuration | View, create, edit and remove in draft rounds | Same |
 | Question bank | View, add, edit and delete subject to round rules | Same |
 | Candidates | View profiles, applications and answers | Also manage students, decisions and quiz resets |
 | Evaluation | Enter the first score for a submitted, unscored application in a closed, unpublished round | Also correct scores and run bulk grading |
@@ -84,3 +85,7 @@ Verify that `/docs` lists `GET /admin/counts` as well as both `GET` and `PUT` on
 - `npm run build` checks TypeScript and builds into `dist/`. Configure the static host to return `index.html` on browser routes. Set live mode before building a live deployment. Rollup uses its WebAssembly package to support Windows machines that block the native bundler.
 - `npm test` starts a dedicated demo server on port 8081. Playwright uses installed Chrome by default. Set `BROWSER_CHANNEL=msedge` to use Edge.
 - For a connected check, start the two emulators. From the repository root run `python frontend/integration/check_portal.py` using the backend virtual environment. It uses ports 8001 and 8082 and a disposable table. It checks all operations in the API schema, including both admin roles, writes, reloads, logout and result visibility for a linked test student. It leaves the regular local table unchanged.
+
+## Round configuration
+
+Under **Recruitment setup → Round configuration**, admins can set MCQ and subjective counts per round and subdomain for the current cycle. Only draft rounds can be changed. The page shows available questions and warns when the pool is too small; zero for both counts prevents an attempt from starting. Existing attempts retain their assigned questions. Without a configuration the selection uses the existing defaults. Remove configurations before deleting a draft round. Both regular admins and super admins can manage these counts; admin accounts are not currently scoped to individual domains.

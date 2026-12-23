@@ -13,7 +13,7 @@ from app.config import Settings
 from app.db.models import Round
 from app.db.repository import (
     ApplicationsRepository, AttemptsRepository, DomainsRepository, QuestionsRepository,
-    ResponsesRepository, ResultsRepository, RoundsRepository,
+    ResponsesRepository, ResultsRepository, RoundsRepository, RoundQuestionConfigRepository,
 )
 from app.dependencies import (
     get_applications_repository,
@@ -24,6 +24,7 @@ from app.dependencies import (
     get_domains_repository,
     get_questions_repository,
     get_rounds_repository,
+    get_round_config_repository,
 )
 
 router = APIRouter(
@@ -116,6 +117,7 @@ async def delete_round_endpoint(
     rounds: RoundsRepository = Depends(get_rounds_repository),
     questions: QuestionsRepository = Depends(get_questions_repository),
     domains: DomainsRepository = Depends(get_domains_repository),
+    configs: RoundQuestionConfigRepository = Depends(get_round_config_repository),
 ) -> None:
     """Delete a draft round that has no questions.
 
@@ -125,4 +127,4 @@ async def delete_round_endpoint(
         409: ``round_not_draft`` or ``round_has_questions``.
     """
     with http_errors():
-        service.delete_round(settings.current_cycle, id, rounds, questions, domains)
+        service.delete_round(settings.current_cycle, id, rounds, questions, domains, configs)

@@ -19,6 +19,16 @@ export interface Round {
   status: 'draft' | 'active' | 'closed'
 }
 
+export interface RoundConfig {
+  cycle: number
+  round_number: number
+  subdomain_code: string
+  mcq_count: number
+  subjective_count: number
+  created_at: string
+  last_modified_at: string
+}
+
 export interface Question {
   id: string
   cycle: number
@@ -151,6 +161,9 @@ export interface Api {
   counts(): Promise<AccountCounts>
   domains(): Promise<Domain[]>
   rounds(): Promise<Round[]>
+  roundConfigs(round: number): Promise<RoundConfig[]>
+  saveRoundConfig(round: number, code: string, mcq: number, subjective: number, version?: string): Promise<void>
+  deleteRoundConfig(round: number, code: string, version: string): Promise<void>
   questions(round?: number, subdomain?: string): Promise<Question[]>
   saveDomain(value: CatalogItem, editing: boolean): Promise<void>
   deleteDomain(code: string): Promise<void>

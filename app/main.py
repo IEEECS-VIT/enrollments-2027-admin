@@ -16,6 +16,7 @@ from app.api.admin_responses import router as admin_responses_router
 from app.api.admin_results import router as admin_results_router
 from app.api.admin_roles import router as admin_roles_router
 from app.api.admin_rounds import router as admin_rounds_router
+from app.api.admin_round_configs import router as admin_round_configs_router
 from app.api.admin_users import router as admin_users_router
 from app.api.applications import router as applications_router
 from app.api.auth import router as auth_router
@@ -66,6 +67,7 @@ def create_app(*, include_student_routes: bool = True) -> FastAPI:
     app.include_router(admin_responses_router)
     app.include_router(admin_applications_router)
     app.include_router(admin_rounds_router)
+    app.include_router(admin_round_configs_router)
     app.include_router(admin_domains_router)
     app.include_router(admin_questions_router)
     app.include_router(admin_results_router)

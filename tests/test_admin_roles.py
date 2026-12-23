@@ -9,8 +9,8 @@ from unittest.mock import patch
 from firebase_admin import auth, exceptions
 
 from app.db import ConditionFailedError, DatabaseError
-from app.db.models import Admin, RoundResult, RoundStatus
-from app.db.repository import AdminsRepository
+from app.db.models import Admin, Domain, RoundResult, RoundStatus, Subdomain
+from app.db.repository import AdminsRepository, DomainsRepository
 from test_admin_responses import LIST, REVIEW, QuizFixture
 from test_round_endpoints import NOW
 
@@ -59,6 +59,9 @@ class AdminRoleTests(QuizFixture, unittest.TestCase):
             ("post", "/admin/question"), ("put", "/admin/question/{id}"),
             ("delete", "/admin/question/{id}"),
             ("post", "/admin/applications/{application_id}/responses/round/{round_id}/score"),
+            ("post", "/admin/round/{number}/configurations/{code}"),
+            ("put", "/admin/round/{number}/configurations/{code}"),
+            ("delete", "/admin/round/{number}/configurations/{code}"),
         }
         for path, operations in self.app.openapi()["paths"].items():
             if not path.startswith("/admin/"):
@@ -71,6 +74,30 @@ class AdminRoleTests(QuizFixture, unittest.TestCase):
                     response = self.client.request(method.upper(), url)
                     self.assertEqual(response.status_code, 403, response.text)
                     self.assertEqual(response.json()["detail"], "permission_denied")
+
+    def test_regular_admin_manages_draft_round_configurations(self):
+        self.active_claims = self.admin
+        self.assertEqual(self.client.post("/admin/round/3").status_code, 201)
+        domains = DomainsRepository(self.db)
+        domains.create_domain(Domain(code="TECH", name="Tech", created_at=NOW, last_modified_at=NOW))
+        domains.create_subdomain(Subdomain(domain_code="TECH", code="WEB", name="Web", created_at=NOW, last_modified_at=NOW))
+        url = "/admin/round/3/configurations/WEB"
+        self.active_claims = self.reviewer
+        created = self.client.post(url, json={"mcq_count": 2, "subjective_count": 1})
+        self.assertEqual(created.status_code, 201, created.text)
+        listed = self.client.get("/admin/round/3/configurations")
+        self.assertEqual(listed.status_code, 200, listed.text)
+        self.assertEqual(listed.json()[0]["mcq_count"], 2)
+        changed = self.client.put(url, json={"mcq_count": 3, "subjective_count": 1,
+                                            "last_modified_at": created.json()["last_modified_at"]})
+        self.assertEqual(changed.status_code, 200, changed.text)
+        self.active_claims = self.student
+        denied = self.client.request("DELETE", url, json={"last_modified_at": changed.json()["last_modified_at"]})
+        self.assertEqual(denied.status_code, 403)
+        self.active_claims = self.reviewer
+        removed = self.client.request("DELETE", url, json={"last_modified_at": changed.json()["last_modified_at"]})
+        self.assertEqual(removed.status_code, 204, removed.text)
+        self.assertEqual(self.client.get("/admin/round/3/configurations").json(), [])
 
     def test_change_role_refreshes_permissions_and_rejects_self_or_stale_changes(self):
         target = self.admins.get_admin("reviewer")

@@ -8,7 +8,7 @@ from app.admin.errors import AdminConflict, AdminResourceNotFound
 from app.config import Settings
 from app.db import ConditionFailedError
 from app.db.models import Round, RoundStatus
-from app.db.repository import DomainsRepository, QuestionsRepository, RoundsRepository
+from app.db.repository import DomainsRepository, QuestionsRepository, RoundsRepository, RoundQuestionConfigRepository
 
 # A round that has left draft may hold applicant activity, so it never returns.
 _ALLOWED_TRANSITIONS = {
@@ -85,6 +85,7 @@ def delete_round(
     rounds: RoundsRepository,
     questions: QuestionsRepository,
     domains: DomainsRepository,
+    configs: RoundQuestionConfigRepository,
 ) -> None:
     """Delete a draft round that has no questions."""
     round_ = get_round(cycle, number, rounds)
@@ -93,7 +94,9 @@ def delete_round(
     for code in {subdomain.code for subdomain in domains.get_subdomains()}:
         if questions.get_questions_for_subdomain(cycle, number, code):
             raise AdminConflict("round_has_questions")
+    if configs.get_configs_for_round(cycle, number):
+        raise AdminConflict("round_has_configurations")
     try:
-        rounds.delete_round(cycle, number)
+        rounds.delete_round(cycle, number, round_.last_modified_at)
     except ConditionFailedError as exc:
         raise AdminConflict("round_not_draft") from exc

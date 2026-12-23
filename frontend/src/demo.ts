@@ -1,4 +1,4 @@
-import { ApiError, type Api, type CatalogItem, type Domain, type EnrollmentSettings, type Question, type Round, type RoundResult } from './types'
+import { ApiError, type Api, type CatalogItem, type Domain, type EnrollmentSettings, type Question, type Round, type RoundConfig, type RoundResult } from './types'
 
 import type { Admin, Decision, Filters, Review, Student, Summary } from './types'
 
@@ -20,6 +20,7 @@ type CycleData = {
   rounds: Round[]
   questions: Question[]
   results: RoundResult[]
+  roundConfigs?: RoundConfig[]
 }
 type State = CycleData & {
   admins?: Admin[]
@@ -514,6 +515,32 @@ export const demoApi: Api = {
   async rounds() {
     return read().rounds
   },
+  async roundConfigs(round) {
+    const state = read()
+    findRound(state, round)
+    return (state.roundConfigs ?? []).filter(c => c.round_number === round)
+  },
+  async saveRoundConfig(round, code, mcq, subjective, version) {
+    const state = read()
+    if (findRound(state, round).status !== 'draft') throw new ApiError(409, 'Only draft rounds allow this action.')
+    if (!state.domains.some(d => d.subdomains.some(s => s.code === code))) throw new ApiError(404, 'Subdomain not found.')
+    if (![mcq, subjective].every(n => Number.isInteger(n) && n >= 0)) throw new ApiError(422, 'Use non-negative whole numbers.')
+    state.roundConfigs ??= []
+    const existing = state.roundConfigs.find(c => c.round_number === round && c.subdomain_code === code)
+    if (existing ? existing.last_modified_at !== version : version !== undefined) throw new ApiError(409, 'Configuration changed. Refresh and try again.')
+    const now = new Date().toISOString()
+    const record = {cycle: state.settings.current_cycle, round_number: round, subdomain_code: code, mcq_count: mcq, subjective_count: subjective, created_at: existing?.created_at ?? now, last_modified_at: now}
+    if (existing) Object.assign(existing, record)
+    else state.roundConfigs.push(record)
+    write(state)
+  },
+  async deleteRoundConfig(round, code, version) {
+    const state = read()
+    if (findRound(state, round).status !== 'draft') throw new ApiError(409, 'Only draft rounds allow this action.')
+    if (!(state.roundConfigs ?? []).some(c => c.round_number === round && c.subdomain_code === code && c.last_modified_at === version)) throw new ApiError(409, 'Configuration changed. Refresh and try again.')
+    state.roundConfigs = (state.roundConfigs ?? []).filter(c => c.round_number !== round || c.subdomain_code !== code)
+    write(state)
+  },
   async questions(round, subdomain) {
     const { domains, questions } = read()
     const codes = new Set(domains.flatMap((domain) => domain.subdomains.map((sub) => sub.code)))
@@ -593,6 +620,7 @@ export const demoApi: Api = {
     if (round.status !== 'draft') throw new ApiError(409, 'Only drafts can be deleted.')
     if (state.questions.some((q) => q.round_number === number))
       throw new ApiError(409, 'Remove the questions first.')
+    if ((state.roundConfigs ?? []).some(c => c.round_number === number)) throw new ApiError(409, 'Remove the round configurations first.')
     state.rounds = state.rounds.filter((item) => item !== round)
     write(state)
   },
@@ -716,10 +744,10 @@ export const demoApi: Api = {
     if (next.current_cycle !== state.settings.current_cycle) {
       if (settings.published_rounds?.length)
         throw new ApiError(409, 'Save the new cycle before publishing results.')
-      const { rounds, questions, results } = state
+      const { rounds, questions, results, roundConfigs } = state
       state.otherCycles ??= {}
-      state.otherCycles[state.settings.current_cycle] = { rounds, questions, results }
-      Object.assign(state, state.otherCycles[next.current_cycle] ?? { rounds: [], questions: [], results: [] })
+      state.otherCycles[state.settings.current_cycle] = { rounds, questions, results, roundConfigs }
+      Object.assign(state, state.otherCycles[next.current_cycle] ?? { rounds: [], questions: [], results: [], roundConfigs: [] })
       delete state.otherCycles[next.current_cycle]
       next.published_rounds = []
     } else if (settings.published_rounds) {
