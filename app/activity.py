@@ -6,10 +6,13 @@ import calendar
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import logging
 import re
 from uuid import uuid4, uuid5, NAMESPACE_URL
 
 from app.db import Database
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -38,13 +41,20 @@ def record(
     before: dict | None = None, after: dict | None = None, status: str = "success",
     **details,
 ) -> None:
-    """Prepare one event, keeping only changes and explicitly supplied metadata."""
+    """Record one event per request. Bulk actions must supply a single summary."""
     activity = current.get()
     if not activity:
         return
     old, new = before or {}, after or {}
     changed = {k for k in old.keys() | new.keys() if old.get(k) != new.get(k)}
     if before is not None and after is not None and not changed and not details:
+        return
+    # The failure handler explicitly clears a pending success before recording a failure.
+    if activity.event is not None or activity.committed:
+        logger.warning(
+            "Ignored a second admin activity event in one request (first event %s)",
+            "committed" if activity.committed else "pending",
+        )
         return
     activity.event = {
         "module": module, "action": action, "target": safe_text(target), "status": status,

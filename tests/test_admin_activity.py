@@ -71,6 +71,29 @@ class ActivityTests(ActivityFixture):
     def test_score_history_and_publication(self):
         self.check_activity()
 
+    def test_duplicate_record_keeps_first_event_before_and_after_commit(self):
+        audit = activity.Activity("admin1", "Admin", "god")
+        token = activity.current.set(audit)
+        self.addCleanup(activity.current.reset, token)
+        activity.record("students", "student_updated", "u1", fields=["name"])
+        first = audit.event
+
+        for stage in ("pending", "committed"):
+            if stage == "committed":
+                activity.commit(self.db, [])
+                self.assertTrue(audit.committed)
+            with self.subTest(stage=stage):
+                with self.assertLogs("app.activity", "WARNING") as warnings:
+                    activity.record("students", "student_deleted", "u2", reason="private detail")
+                self.assertIs(audit.event, first)
+                self.assertEqual(len(warnings.records), 1)
+                self.assertIn(stage, warnings.output[0])
+                self.assertNotIn("private detail", warnings.output[0])
+                self.assertNotIn("u2", warnings.output[0])
+
+        event, = self.page()["items"]
+        self.assertEqual(event["action"], "student_updated")
+
     def test_no_reads_auth_previews_or_student_contacts(self):
         self.client.post("/admin/login")
         self.client.get("/admin/domains")
