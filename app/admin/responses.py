@@ -48,6 +48,8 @@ class EvaluationDetail(ApplicationAnswers):
     can_score: bool
     attempt: RoundAttempt | None
     mcq_grading_required: bool = False
+    written_questions: int = 0
+    mcq_possible: int = 0
 
 
 def _review_answers(answers: list[Response], pool: dict[str, Question]) -> list[ReviewedAnswer]:
@@ -87,7 +89,8 @@ def evaluation_detail(
     available = evaluation_available_at(answers)
     assigned = [pool[qid] for qid in attempt.question_ids if qid in pool] if attempt else []
     mcq_count = sum(q.type is QuestionType.MCQ for q in assigned)
-    missing_mcq_grade = bool(mcq_count and (not result or stale))
+    written_count = len(assigned) - mcq_count
+    missing_mcq_grade = bool(mcq_count and not written_count and (not result or stale))
     grade = McqGrade(earned=result.mcq_score, possible=mcq_count,
                      written_questions=len(assigned) - mcq_count) if mcq_count and result and not stale and result.mcq_score is not None else None
     return EvaluationDetail(
@@ -104,6 +107,8 @@ def evaluation_detail(
         stale=stale,
         evaluation_available_at=available,
         mcq_grading_required=missing_mcq_grade,
+        written_questions=written_count,
+        mcq_possible=mcq_count,
     )
 
 
@@ -156,7 +161,7 @@ def list_responses(
             cycle, round_id, {app_id: response_ids[app_id] for app_id in scores}
         ) if scores else {}
     stale_ids = {app_id for app_id, result in scores.items() if result_is_stale(result, grouped[app_id])}
-    scored_ids = {app_id for app_id, result in scores.items() if app_id not in stale_ids and not result.written_pending}
+    scored_ids = {app_id for app_id, result in scores.items() if app_id not in stale_ids and not result.written_pending and not result.mcq_pending}
     queue = [
         app for app in submitted.values()
         if scored is None or (app.id in scored_ids) == scored

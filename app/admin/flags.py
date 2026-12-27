@@ -103,7 +103,7 @@ def update_flags(
             raise AdminConflict("round_has_no_results")
         for score in scores:
             answers = responses.get_responses_from_application(current.current_cycle, number, score.application_id, consistent_read=True)
-            if score.written_pending or result_is_stale(score, answers):
+            if score.written_pending or score.mcq_pending or result_is_stale(score, answers):
                 raise AdminConflict("stale_or_incomplete_results")
         if any(score.status == ResultStatus.PENDING for score in scores):
             raise AdminConflict("round_has_pending_results")

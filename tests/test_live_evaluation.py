@@ -73,7 +73,7 @@ class LiveEvaluationTests(RoundFixture, TestCase):
         self.assertEqual(self.results.get_result(2027, 1, "app-1").mcq_score, 1)
         self.assertEqual(review.status, RoundStatus.ACTIVE)
 
-    def test_mixed_grade_requires_manual_written_score_and_detects_new_answer(self):
+    def test_written_marks_can_be_saved_before_mcqs_and_later_combined(self):
         self.questions.create_question(Question(
             cycle=2027, round_number=1, subdomain_code="CC", id="essay", type="subjective",
             question="Explain", created_at=NOW, last_modified_at=NOW,
@@ -83,11 +83,19 @@ class LiveEvaluationTests(RoundFixture, TestCase):
         with self.assertRaisesRegex(AdminConflict, "evaluation_cooldown"):
             self.score(1, ResultWrite(user_id="u1", written_score=4))
         self.age_answer(1, "q001")
-        with self.assertRaisesRegex(AdminConflict, "mcq_grading_required"):
-            self.score(1, ResultWrite(user_id="u1", written_score=4))
+        self.assertTrue(self.detail().can_score)
+        saved = self.score(1, ResultWrite(user_id="u1", written_score=4))
+        self.assertEqual((saved.score, saved.written_score, saved.mcq_score, saved.mcq_pending), (4, 4, None, True))
+        with self.assertRaisesRegex(AdminConflict, "score_already_recorded"):
+            self.score(1, ResultWrite(user_id="u1", written_score=5))
+        queue = list_responses(2027, 1, None, None, False, PageParams(), self.apps, self.rounds,
+                               self.users, self.questions, self.responses, self.results)
+        self.assertTrue(queue["items"][0].result.mcq_pending)
         self.grade()
-        self.assertTrue(self.results.get_result(2027, 1, "app-1").written_pending)
-        self.assertEqual(self.score(1, ResultWrite(user_id="u1", written_score=4)).score, 5)
+        result = self.results.get_result(2027, 1, "app-1")
+        self.assertEqual((result.score, result.written_score, result.mcq_score, result.mcq_pending), (5, 4, 1, False))
+        self.grade()
+        self.assertEqual(self.results.get_result(2027, 1, "app-1").score, 5)
         self.answer("essay", "My answer")
         detail = self.detail()
         self.assertTrue(detail.stale)
@@ -96,6 +104,46 @@ class LiveEvaluationTests(RoundFixture, TestCase):
         queue = list_responses(2027, 1, None, None, False, PageParams(), self.apps, self.rounds,
                                self.users, self.questions, self.responses, self.results)
         self.assertEqual([item.id for item in queue["items"]], ["app-1"])
+
+    def test_ungraded_mcqs_block_cutoffs_and_publication(self):
+        self.questions.create_question(Question(
+            cycle=2027, round_number=1, subdomain_code="CC", id="essay", type="subjective",
+            question="Explain", created_at=NOW, last_modified_at=NOW,
+        ))
+        self.assign(["q001", "essay"])
+        self.answer("essay", "My answer")
+        self.age_answer(1, "essay")
+        self.score(1, ResultWrite(user_id="u1", written_score=0))
+        update_round_status(self.settings, 1, RoundStatus.CLOSED, self.rounds)
+        domains = DomainsRepository(self.db)
+        domains.create_domain(Domain(code="TECH", name="Technical", created_at=NOW, last_modified_at=NOW))
+        domains.create_subdomain(Subdomain(domain_code="TECH", code="CC", name="Coding", created_at=NOW, last_modified_at=NOW))
+        with self.assertRaisesRegex(AdminConflict, "stale_or_incomplete_results"):
+            apply_cutoff(self.settings, 1, CutoffRequest(subdomain="CC", cutoff=1), self.rounds,
+                         domains, self.apps, self.results, self.responses)
+        with self.assertRaisesRegex(AdminConflict, "stale_or_incomplete_results"):
+            update_flags(FlagUpdate(published_rounds=[1]), self.settings, ConfigRepository(self.db),
+                         self.rounds, self.results, None, self.responses)
+        self.grade()
+        result = self.results.get_result(2027, 1, "app-1")
+        self.assertEqual((result.score, result.written_score, result.mcq_score, result.mcq_pending), (0, 0, 0, False))
+
+    def test_changed_answer_invalidates_written_marks_before_mcq_grading(self):
+        self.questions.create_question(Question(
+            cycle=2027, round_number=1, subdomain_code="CC", id="essay", type="subjective",
+            question="Explain", created_at=NOW, last_modified_at=NOW,
+        ))
+        self.assign(["q001", "essay"])
+        self.answer("essay", "My answer")
+        self.age_answer(1, "essay")
+        self.score(1, ResultWrite(user_id="u1", written_score=4))
+        self.answer("q001", "a")
+        self.assertTrue(self.detail().stale)
+        self.age_answer(1, "q001")
+        self.grade()
+        result = self.results.get_result(2027, 1, "app-1")
+        self.assertEqual((result.mcq_score, result.written_score, result.written_pending), (1, None, True))
+        self.assertEqual(self.score(1, ResultWrite(user_id="u1", written_score=6)).score, 7)
 
     def test_editing_round_two_returns_score_to_unscored_queue(self):
         first = self.rounds.get_round(2027, 1)

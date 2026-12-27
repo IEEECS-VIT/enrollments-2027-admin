@@ -97,6 +97,7 @@ def post_result(
         raise AdminConflict("score_already_recorded")
     score = payload.score
     mcq_score = None
+    mcq_pending = False
     if initial_only or payload.written_score is not None:
         attempt = attempts.get_attempt(cycle, round_number, application_id)
         pool = questions.get_questions_for_subdomain(cycle, round_number, application.subdomain_code)
@@ -108,17 +109,17 @@ def post_result(
         if payload.written_score is not None:
             if not mcqs or not written_questions:
                 raise AdminConflict("mixed_attempt_required")
-            if not existing or existing.mcq_score is None or stale:
-                raise AdminConflict("mcq_grading_required")
-            mcq_score = existing.mcq_score
-            score = mcq_score + payload.written_score
+            mcq_score = existing.mcq_score if existing and not stale else None
+            mcq_pending = mcq_score is None
+            score = (mcq_score or 0) + payload.written_score
             if payload.written_score + len(mcqs) > MAX_SCORE:
                 raise AdminInvalidInput("Written marks plus possible MCQ marks exceed the maximum score.")
         elif mcqs:
             if written_questions:
                 raise AdminInvalidInput("written_score_required")
             raise AdminConflict("mcq_grading_required")
-    if existing is not None and not stale and not existing.written_pending and existing.score == score:
+    if (existing is not None and not stale and not existing.written_pending
+            and existing.mcq_pending == mcq_pending and existing.score == score):
         if payload.written_score is None or existing.written_score == payload.written_score:
             return _to_out(existing, application, applicant)
 
@@ -130,6 +131,7 @@ def post_result(
         score=score,
         mcq_score=mcq_score,
         written_score=payload.written_score,
+        mcq_pending=mcq_pending,
         answer_revision=answer_revision(answers),
         status=existing.status if existing and not stale and existing.score == score else ResultStatus.PENDING,
         cutoff=existing.cutoff if existing and not stale and existing.score == score else None,
@@ -227,7 +229,7 @@ def apply_cutoff(
     for result in all_results:
         if result.application_id in selected:
             answers = responses.get_responses_from_application(cycle, round_number, result.application_id, consistent_read=True)
-            if result.written_pending or result_is_stale(result, answers):
+            if result.written_pending or result.mcq_pending or result_is_stale(result, answers):
                 raise AdminConflict("stale_or_incomplete_results")
 
     # The marker prevents publication midway through a large cutoff, even when

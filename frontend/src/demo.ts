@@ -458,7 +458,7 @@ export const demoApi: Api = {
     const state = read()
     return paginate(demoApps(state).filter(a => search(filters, a.user, a))
       .map(a => demoReview(state, a, round))
-      .filter(a => a.responses.length && (!filters.scored || String(!!a.result) === filters.scored)), filters)
+      .filter(a => a.responses.length && (!filters.scored || String(!!a.result && !a.result.mcq_pending && !a.result.written_pending) === filters.scored)), filters)
   },
   async review(id, round) {
     const state = read()
@@ -718,6 +718,8 @@ export const demoApi: Api = {
     const state = read()
     if (findRound(state, round).status !== 'closed') throw new ApiError(409, 'Close the round first.')
     requireUnpublished(state, round)
+    if (state.results.some(r => r.round_number === round && r.subdomain_code === subdomain && (r.mcq_pending || r.written_pending)))
+      throw new ApiError(409, 'Review changed submissions and finish all marks before continuing.')
     if (!state.domains.some((d) => d.subdomains.some((s) => s.code === subdomain)))
       throw new ApiError(404, 'Subdomain not found.')
     if (!Number.isFinite(cutoff) || cutoff < 0 || cutoff > 9999.9)

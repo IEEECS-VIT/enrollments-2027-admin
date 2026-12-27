@@ -63,6 +63,7 @@ export interface RoundResult {
   mcq_score?: number | null
   written_score?: number | null
   written_pending?: boolean
+  mcq_pending?: boolean
   cutoff: number | null
   status: 'pending' | 'qualified' | 'disqualified'
 }
@@ -113,7 +114,7 @@ export type Application = {
 export type Candidate = { user_id: string; user: Student | null; applications: Application[]; cycle: number }
 export type Summary = Application & { user: Student | null }
 type Attempt = { started_at: string; expires_at: string | null; question_ids: string[] }
-type Score = Pick<RoundResult, 'score' | 'status' | 'cutoff' | 'mcq_score' | 'written_score' | 'written_pending'>
+type Score = Pick<RoundResult, 'score' | 'status' | 'cutoff' | 'mcq_score' | 'written_score' | 'written_pending' | 'mcq_pending'>
 export type Detail = Summary & {
   rounds: { number: number; status: Round['status']; attempt: Attempt | null; result: Score | null }[]
 }
@@ -131,6 +132,8 @@ export type Review = Submission & {
   published: boolean
   can_score: boolean
   mcq_grading_required?: boolean
+  written_questions?: number
+  mcq_possible?: number
 }
 export type Filters = Record<string, string>
 export type ExportPreview = { students: number; rows: number; missing_profiles: number }

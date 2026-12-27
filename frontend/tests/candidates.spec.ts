@@ -114,6 +114,28 @@ test('active round submissions can be scored while the round remains open', asyn
   await expect(page.getByText('Score saved')).toBeVisible()
 })
 
+test('mixed submissions accept written marks before MCQ grading', async ({page}) => {
+  await page.goto('/candidates/evaluation?round=2')
+  await page.evaluate(async () => {
+    const path = '/src/demo.ts'
+    const {demoApi} = await import(path)
+    const review = demoApi.review
+    const save = demoApi.saveResult
+    demoApi.review = async (...args: Parameters<typeof review>) => ({
+      ...await review(...args), mcq_possible: 2, written_questions: 1,
+      mcq_grade: null, can_score: true,
+    })
+    demoApi.saveResult = async (...args: Parameters<typeof save>) => {
+      if (args[4] !== 'written' || args[3] !== 4) throw new Error('Written marks not submitted')
+    }
+  })
+  await page.getByText('Review', {exact: true}).first().click()
+  await expect(page.getByText('MCQ grading pending. Written marks can be saved now.')).toBeVisible()
+  await page.getByLabel('Written marks').fill('4')
+  await page.getByRole('button', {name: /Save/}).click()
+  await expect(page.getByText('Score saved')).toBeVisible()
+})
+
 test('recent answers show the cooldown and cannot be scored', async ({page}) => {
   await page.goto('/candidates/evaluation?round=2')
   await page.evaluate(async () => {

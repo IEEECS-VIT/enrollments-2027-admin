@@ -12,7 +12,7 @@ import './candidates.css'
 const tabs = [
   ['evaluation', 'Evaluation'], ['users', 'All students'], ['applicants', 'Applicants'],
 ]
-type Row = { id: string; user: Student | null; owner: string; apps: Application[]; score?: number; answers?: number }
+type Row = { id: string; user: Student | null; owner: string; apps: Application[]; score?: number | string; answers?: number }
 
 export default function Candidates() {
   const { tab = tabs[0][0] } = useParams()
@@ -92,7 +92,7 @@ export default function Candidates() {
       if (evaluation) {
         const data = await api.submissions(number, filters)
         return { ...data, items: data.items.map(a => ({ id: a.id, owner: a.user_id, user: a.user,
-          apps: [a], answers: a.responses.length, score: a.result?.written_pending ? undefined : a.result?.score })) }
+          apps: [a], answers: a.responses.length, score: a.result?.written_pending ? undefined : a.result?.mcq_pending ? 'MCQ grading pending' : a.result?.score })) }
       }
       const data = await api.applications(filters)
       return { ...data, items: data.items.map(a => ({ id: a.id, owner: a.user_id, user: a.user, apps: [a] })) }

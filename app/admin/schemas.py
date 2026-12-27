@@ -166,6 +166,7 @@ class AdminResultOut(BaseModel):
     mcq_score: int | None = None
     written_score: float | None = None
     written_pending: bool = False
+    mcq_pending: bool = False
     answer_revision: str | None = None
     status: ResultStatus
     cutoff: float | None = None

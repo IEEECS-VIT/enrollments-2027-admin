@@ -90,7 +90,7 @@ def grade_round(
                     skipped += 1
                     continue
                 stale = previous is not None and result_is_stale(previous, answers)
-                if previous and previous.mcq_score is None and not stale:
+                if previous and previous.mcq_score is None and not previous.mcq_pending and not stale:
                     continue  # Keep a valid manual override.
                 written = previous.written_score if previous and not stale else None
                 if not grade.written_questions and written is not None:

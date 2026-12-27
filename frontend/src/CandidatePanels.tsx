@@ -113,7 +113,7 @@ export function ApplicationPanel({id, close, review}: Panel & {review: (id: stri
       {!data.rounds.length && <p>No rounds configured.</p>}
       {data.rounds.map(r => <button className="track-link" key={r.number} onClick={() => review(id, r.number)}>
         <Album number={r.number}/><span>{roundName(r.number)} · {r.status}
-          <small>{r.result ? 'Score ' + r.result.score + ' · ' + r.result.status : r.attempt ? 'Attempt started' : 'No attempt'}</small>
+          <small>{r.result?.mcq_pending ? 'MCQ grading pending' : r.result?.written_pending ? 'Written marks pending' : r.result ? 'Score ' + r.result.score + ' · ' + r.result.status : r.attempt ? 'Attempt started' : 'No attempt'}</small>
         </span><ArrowUpRight size={18}/>
       </button>)}
       {isGod && change && <Confirm title="Change final decision?" confirmLabel="Confirm decision" pending={action.pending}
@@ -135,7 +135,7 @@ export function ReviewPanel({id, number, close, next, evaluation}: Panel & {numb
   const action = useAction()
   const row = query.data
   const grade = row?.mcq_grade
-  const mixed = !!grade?.written_questions
+  const mixed = !!((row?.mcq_possible && row.written_questions) || grade?.written_questions)
   const saved = mixed ? row?.result?.written_score : row?.result?.score
   const canScore = row?.can_score && (isGod || (evaluation && (!row.result || row.result.written_pending) && row.responses.length > 0))
   const fixed = !isGod && !!grade && !mixed
@@ -166,6 +166,7 @@ export function ReviewPanel({id, number, close, next, evaluation}: Panel & {numb
     {!row ? <Load query={query}/> : <div className="form-stack candidate-detail">
       <div><h2>{row.user?.name || row.user_id}</h2><small>{row.id} · {row.subdomain_code} · {row.round_status}</small></div>
       {row.stale && <p className="settings-notice">Answers changed after evaluation. Review this submission again.</p>}
+      {mixed && !grade && (!row.result || row.result.mcq_pending) && <p className="settings-notice">{row.result?.mcq_pending ? 'MCQ grading pending.' : 'MCQ grading pending. Written marks can be saved now.'}</p>}
       {grade && <div className="mcq-summary">
         <strong>MCQ marks</strong><strong>{grade.earned} / {grade.possible}</strong>
         <small>1 mark per correct answer. Wrong and skipped answers earn 0.</small>
@@ -184,12 +185,13 @@ export function ReviewPanel({id, number, close, next, evaluation}: Panel & {numb
           {question?.correct && <><small>Correct answer</small><p>{answer(question.correct)}</p></>}
         </article>
       })}
-      {row.result && !row.result.written_pending && <p>Saved score <strong>{row.result.score}</strong> · {row.result.status}
+      {row.result?.mcq_pending && <p>Saved written marks <strong>{row.result.written_score}</strong> · MCQ grading pending</p>}
+      {row.result && !row.result.written_pending && !row.result.mcq_pending && <p>Saved score <strong>{row.result.score}</strong> · {row.result.status}
         {row.result.cutoff != null && ' · Cutoff ' + row.result.cutoff}</p>}
       {canScore ? <form className="form-stack" onSubmit={e => {e.preventDefault(); void save(row)}}>
         {!isGod && <p>Only a super admin can change the score once you save it.</p>}
         <label className="field">{mixed ? 'Written marks' : 'Score'}<input type="number" min="0"
-          max={9999.9 - (grade && mixed ? grade.possible : 0)} step="any" required
+          max={9999.9 - (mixed ? row.mcq_possible ?? grade?.possible ?? 0 : 0)} step="any" required
           readOnly={fixed} value={value} onChange={e => setDraft(e.target.value)}/></label>
         {mixed && grade && <p>MCQs contribute {grade.earned} marks. {value !== '' &&
           <strong>Total score {Number((grade.earned + Number(value)).toFixed(10))}</strong>}</p>}

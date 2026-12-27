@@ -239,7 +239,7 @@ export function createApi(getToken: (() => Promise<string>) | null): Api {
     firstScore: (review, score) =>
       write(application(review.id) + '/responses/round/' + review.round_number + '/score', 'POST', {
         user_id: review.user_id,
-        ...(review.mcq_grade?.written_questions ? { written_score: score } : { score }),
+        ...((review.mcq_possible && review.written_questions) || review.mcq_grade?.written_questions ? { written_score: score } : { score }),
       }),
     applyCutoff: (round, subdomain, cutoff) =>
       request<CutoffResult>(`/admin/results/round/${round}/apply-cutoff`, 'POST', { subdomain, cutoff }),
