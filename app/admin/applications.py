@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict
 
+from app import activity
 from app.admin.errors import AdminConflict, AdminResourceNotFound
 from app.admin.pagination import PageParams, matches, paginate
 from app.admin.users import UserOut, get_user
@@ -209,6 +210,9 @@ def update_status(
     if payload.expected_status is not None and record.status != payload.expected_status:
         raise AdminConflict("application_changed")
     try:
+        activity.record("candidates", "decision_changed", application_id, cycle=cycle,
+                        subdomain=record.subdomain_code, before={"decision": record.status.value},
+                        after={"decision": payload.status.value})
         return applications.override_status(record, payload.status, admin_id)
     except ConditionFailedError as exc:
         raise AdminConflict("application_changed") from exc

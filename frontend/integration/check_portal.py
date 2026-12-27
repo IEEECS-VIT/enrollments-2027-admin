@@ -1,5 +1,6 @@
 """Run from the repository root with the Firebase and DynamoDB emulators up."""
 
+from datetime import datetime, timedelta
 import os
 from pathlib import Path
 import subprocess
@@ -7,7 +8,17 @@ import sys
 from threading import Thread
 from time import sleep
 
+from unittest.mock import patch
+
 import uvicorn
+
+
+class SubmissionClock(datetime):
+    """The disposable portal fixture needs submissions older than the grading cooldown."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return datetime.now(tz) - timedelta(minutes=31)
 
 
 def main() -> None:
@@ -30,7 +41,7 @@ def main() -> None:
     from app.main import create_app
     from test_dynamodb_integration import local_database
 
-    with local_database() as db:
+    with local_database() as db, patch("app.db.repository.responses_repository.datetime", SubmissionClock):
         if get_database().table_name != db.table_name:
             raise RuntimeError("The API must use the disposable test table.")
         seed(db, student_uid="local-student-112")

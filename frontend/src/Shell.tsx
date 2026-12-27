@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import {
+  History,
   BookOpen,
   ChevronDown,
   CircleHelp,
@@ -29,6 +30,7 @@ import Settings from './Settings'
 import Candidates from './Candidates'
 import Profile from './Profile'
 import Admins from './Admins'
+import ActivityLogs from './ActivityLogs'
 import { localBackend } from './runtime'
 
 const links = [
@@ -41,6 +43,7 @@ const links = [
   { url: '/results', title: 'Results', icon: Trophy },
   { url: '/settings', title: 'Settings', icon: SettingsIcon, section: 'Portal' },
   { url: '/admins', title: 'Admins', icon: ShieldCheck, godOnly: true },
+  { url: '/logs', title: 'Activity logs', icon: History, godOnly: true },
   { url: '/profile', title: 'Account', icon: CircleUserRound },
 ]
 export default function Shell() {
@@ -210,6 +213,7 @@ export default function Shell() {
               <Route path="/candidates/:tab?" element={<Candidates key={data.config.current_cycle + pathname} />} />
               <Route path="/profile" element={<Profile />} />
               {admin.role === 'god' && <Route path="/admins" element={<Admins />} />}
+              {admin.role === 'god' && <Route path="/logs" element={<ActivityLogs />} />}
               <Route path="/results" element={<Results key={data.config.current_cycle} />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="*" element={<Navigate to="/" replace />} />

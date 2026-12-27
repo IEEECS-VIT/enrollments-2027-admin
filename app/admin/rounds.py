@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from app import activity
 from app.admin.errors import AdminConflict, AdminResourceNotFound
 from app.config import Settings
 from app.db import ConditionFailedError
@@ -30,6 +31,8 @@ def create_round(cycle: int, number: int, rounds: RoundsRepository) -> Round:
     """Create a round as a draft."""
     now = datetime.now(timezone.utc)
     try:
+        activity.record("rounds", "round_created", f"Round {number}", cycle=cycle, number=number,
+                        after={"status": "draft"})
         return rounds.create_round(
             Round(cycle=cycle, number=number, created_at=now, last_modified_at=now)
         )
@@ -72,6 +75,8 @@ def update_round_status(
         raise AdminConflict("another_round_active")
 
     try:
+        activity.record("rounds", "round_status_changed", f"Round {number}", cycle=cycle, number=number,
+                        before={"status": round_.status.value}, after={"status": status.value})
         return rounds.save_review(
             round_, settings.published_rounds, status=status,
         )
@@ -97,6 +102,8 @@ def delete_round(
     if configs.get_configs_for_round(cycle, number):
         raise AdminConflict("round_has_configurations")
     try:
+        activity.record("rounds", "round_deleted", f"Round {number}", cycle=cycle, number=number,
+                        before={"status": round_.status.value})
         rounds.delete_round(cycle, number, round_.last_modified_at)
     except ConditionFailedError as exc:
         raise AdminConflict("round_not_draft") from exc

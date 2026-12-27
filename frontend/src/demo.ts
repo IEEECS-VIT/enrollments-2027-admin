@@ -1,6 +1,6 @@
 import { ApiError, type Api, type CatalogItem, type Domain, type EnrollmentSettings, type Question, type Round, type RoundConfig, type RoundResult } from './types'
 
-import type { Admin, Decision, Filters, Review, Student, Summary } from './types'
+import type { Activity, Admin, Decision, Filters, Review, Student, Summary } from './types'
 
 const cycle = 2027
 const key = 'ieeecs.admin.demo.v1'
@@ -23,6 +23,7 @@ type CycleData = {
   roundConfigs?: RoundConfig[]
 }
 type State = CycleData & {
+  history?: Activity[]
   admins?: Admin[]
   profiles?: Record<string, Student | null>
   decisions?: Record<string, Decision>
@@ -213,7 +214,14 @@ function read(): State {
   return state
 }
 
-function write(state: State) {
+function write(state: State, module: string, action: string, target: string, fields: Partial<Activity> = {}) {
+  const actor = demoAdmins[0]
+  const entry: Activity = {
+    id: crypto.randomUUID(), created_at: new Date().toISOString(), actor: actor.name, actor_id: actor.id,
+    role: actor.role, cycle: state.settings.current_cycle, module, action, target, status: 'success',
+    subdomain: null, round_number: null, before: {}, after: {}, details: {}, ...fields,
+  }
+  state.history = [entry, ...(state.history ?? [])].slice(0, 250)
   localStorage.setItem(key, JSON.stringify(state))
 }
 
@@ -383,6 +391,22 @@ const demoAdmins: Admin[] = [
 
 export const demoApi: Api = {
   async logout() {},
+  async logs(filters) {
+    const all = (read().history ?? []).filter(row => {
+      const day = new Date(Date.parse(row.created_at) + 330 * 60000).toISOString().slice(0, 10)
+      return (!filters.start || day >= filters.start) && (!filters.end || day <= filters.end) &&
+        (!filters.admin || (row.actor + ' ' + row.actor_id).toLowerCase().includes(filters.admin.toLowerCase())) &&
+        (!filters.module || filters.module === row.module) && (!filters.action || row.action.includes(filters.action)) &&
+        (!filters.status || filters.status === row.status) && (!filters.round || Number(filters.round) === row.round_number) &&
+        (!filters.cycle || Number(filters.cycle) === row.cycle) &&
+        (!filters.subdomain || filters.subdomain.toLowerCase() === row.subdomain?.toLowerCase())
+    })
+    const start = Number(filters.cursor || 0)
+    return { items: all.slice(start, start + 25), next_cursor: all.length > start + 25 ? String(start + 25) : null }
+  },
+  async log(id) {
+    return required(read().history?.find(row => row.id === id), 'Activity')
+  },
   async students(filters) {
     return paginate(students(read()).filter(s => search(filters, s)), filters)
   },
@@ -401,6 +425,10 @@ export const demoApi: Api = {
   },
   async exportContacts(filters) {
     const {rows} = selectedContacts(filters)
+    write(read(), 'exports', 'contacts_exported', filters.selection, {
+      round_number: Number(filters.round) || null, subdomain: filters.subdomain ?? null,
+      details: {students: new Set(rows.map(r => r.id)).size, rows: rows.length},
+    })
     const cell = (value: string, index: number) => {
       const phone = index === 3 && /^\+91\d{10}$/.test(value)
       const prefix = !phone && /^(?:\s*[=+@-]|[\t\r\n])/.test(value) ? "'" : ''
@@ -427,7 +455,7 @@ export const demoApi: Api = {
     state.profiles ??= {}
     state.profiles[user.id] = user
     for (const r of state.results) if (r.user_id === id) r.applicant_name = user.name
-    write(state)
+    write(state, 'students', id ? 'student_updated' : 'student_added', user.id)
     return user
   },
   async deleteStudent(id) {
@@ -435,7 +463,7 @@ export const demoApi: Api = {
     if (sampleNames.has(id)) throw new ApiError(409, 'This student has applications on file.')
     state.profiles ??= {}
     state.profiles[id] = null
-    write(state)
+    write(state, 'students', 'student_deleted', id)
   },
   async importStudents() {
     return { created: 0, skipped: 0, errors: 0, results: [] }
@@ -457,7 +485,9 @@ export const demoApi: Api = {
     if (app.status !== expected) throw new ApiError(409, 'The decision changed. Review the latest status.')
     state.decisions ??= {}
     state.decisions[id] = status
-    write(state)
+    write(state, 'candidates', 'decision_changed', id, {
+      before: {decision: expected}, after: {decision: status}, subdomain: app.subdomain_code,
+    })
   },
   async submissions(round, filters) {
     const state = read()
@@ -476,7 +506,7 @@ export const demoApi: Api = {
       throw new ApiError(409, 'This attempt cannot be reset.')
     state.results = state.results.filter(r => !(r.application_id === id && r.round_number === 1))
     state.resets = [...(state.resets ?? []), id]
-    write(state)
+    write(state, 'evaluation', 'quiz_reset', id, {round_number: 1})
   },
   async login() {
     return demoAdmins[0]
@@ -492,7 +522,7 @@ export const demoApi: Api = {
     const now = new Date().toISOString()
     const admin: Admin = { id: 'demo-' + crypto.randomUUID(), name, email, role: 'admin', created_at: now, last_modified_at: now }
     state.admins.push(admin)
-    write(state)
+    write(state, 'admins', 'admin_added', admin.id, {after: {role: admin.role}})
     return admin
   },
   async changeRole(target, role) {
@@ -503,7 +533,7 @@ export const demoApi: Api = {
       throw new ApiError(409, 'Cannot change this role. Refresh and try again.')
     admin.role = role
     admin.last_modified_at = new Date().toISOString()
-    write(state)
+    write(state, 'admins', 'role_changed', admin.id, {before: {role: target.role}, after: {role}})
   },
   async firstScore(review, score) {
     const latest = await demoApi.review(review.id, review.round_number)
@@ -541,14 +571,16 @@ export const demoApi: Api = {
     const record = {cycle: state.settings.current_cycle, round_number: round, subdomain_code: code, mcq_count: mcq, subjective_count: subjective, created_at: existing?.created_at ?? now, last_modified_at: now}
     if (existing) Object.assign(existing, record)
     else state.roundConfigs.push(record)
-    write(state)
+    write(state, 'configuration', existing ? 'configuration_updated' : 'configuration_added', code, {
+      round_number: round, subdomain: code, after: {mcq_count: mcq, subjective_count: subjective},
+    })
   },
   async deleteRoundConfig(round, code, version) {
     const state = read()
     if (findRound(state, round).status !== 'draft') throw new ApiError(409, 'Only draft rounds allow this action.')
     if (!(state.roundConfigs ?? []).some(c => c.round_number === round && c.subdomain_code === code && c.last_modified_at === version)) throw new ApiError(409, 'Configuration changed. Refresh and try again.')
     state.roundConfigs = (state.roundConfigs ?? []).filter(c => c.round_number !== round || c.subdomain_code !== code)
-    write(state)
+    write(state, 'configuration', 'configuration_deleted', code, {round_number: round, subdomain: code})
   },
   async questions(round, subdomain) {
     const { domains, questions } = read()
@@ -563,21 +595,21 @@ export const demoApi: Api = {
   async saveDomain(value, editing) {
     const state = read()
     saveItem(state.domains, { ...value, subdomains: [] }, editing)
-    write(state)
+    write(state, 'domains', editing ? 'domain_updated' : 'domain_added', value.code, {after: {name: value.name}})
   },
   async deleteDomain(code) {
     const state = read()
     const item = findDomain(state, code)
     if (item.subdomains.length) throw new ApiError(409, 'Remove the subdomains first.')
     state.domains = state.domains.filter((domain) => domain !== item)
-    write(state)
+    write(state, 'domains', 'domain_deleted', code)
   },
   async saveSubdomain(parent, value, editing) {
     const state = read()
     if (!editing && state.domains.some(domain => domain.subdomains.some(sub => sub.code === value.code)))
       throw new ApiError(409, 'That subdomain code is already in use. Choose a unique code across all domains.')
     saveItem(findDomain(state, parent).subdomains, { ...value, domain_code: parent }, editing)
-    write(state)
+    write(state, 'domains', editing ? 'subdomain_updated' : 'subdomain_added', parent, {subdomain: value.code})
   },
   async deleteSubdomain(parent, code) {
     const state = read()
@@ -591,7 +623,7 @@ export const demoApi: Api = {
     if (linked || sampleApplications.some(a => a.subdomain_code === code))
       throw new ApiError(409, 'This subdomain has applications or questions on file and cannot be deleted.')
     domain.subdomains = domain.subdomains.filter((sub) => sub !== item)
-    write(state)
+    write(state, 'domains', 'subdomain_deleted', parent, {subdomain: code})
   },
 
   async createRound(number) {
@@ -602,7 +634,7 @@ export const demoApi: Api = {
       throw new ApiError(409, 'Round already exists.')
     state.rounds.push({ number, cycle: state.settings.current_cycle, status: 'draft' })
     state.rounds.sort((a, b) => a.number - b.number)
-    write(state)
+    write(state, 'rounds', 'round_created', 'Round ' + number, {round_number: number})
   },
   async updateRound(number, status) {
     const state = read()
@@ -614,13 +646,18 @@ export const demoApi: Api = {
     if (status === 'active' && state.rounds.some((item) => item.status === 'active')) {
       throw new ApiError(409, 'Close the active round before starting another one.')
     }
+    const previous = round.status
     round.status = status
-    write(state)
+    write(state, 'rounds', 'round_status_changed', 'Round ' + number, {
+      round_number: number, before: {status: previous}, after: {status},
+    })
   },
   async gradeMcqs(number) {
     const state = read()
     gradeDemoRound(state, number)
-    write(state)
+    write(state, 'evaluation', 'mcqs_graded', 'Round ' + number, {
+      round_number: number, details: {graded: state.results.filter(r => r.round_number === number && r.mcq_score != null).length, skipped: 0},
+    })
     return {grading_skipped: 0}
   },
   async deleteRound(number) {
@@ -631,7 +668,7 @@ export const demoApi: Api = {
       throw new ApiError(409, 'Remove the questions first.')
     if ((state.roundConfigs ?? []).some(c => c.round_number === number)) throw new ApiError(409, 'Remove the round configurations first.')
     state.rounds = state.rounds.filter((item) => item !== round)
-    write(state)
+    write(state, 'rounds', 'round_deleted', 'Round ' + number, {round_number: number})
   },
 
   async saveQuestion({ round, subdomain, ...fields }, id) {
@@ -668,7 +705,9 @@ export const demoApi: Api = {
         subdomain_code: subdomain,
       })
     }
-    write(state)
+    write(state, 'questions', id ? 'question_updated' : 'question_added', id ?? state.questions.at(-1)!.id, {
+      round_number: round, subdomain, after: {type, timed, time_seconds},
+    })
   },
   async deleteQuestion({ id, round_number, subdomain_code }) {
     const state = read()
@@ -679,7 +718,7 @@ export const demoApi: Api = {
     )
     required(question, 'Question')
     state.questions = state.questions.filter((q) => q !== question)
-    write(state)
+    write(state, 'questions', 'question_deleted', id, {round_number, subdomain: subdomain_code})
   },
 
   async results(round) {
@@ -705,6 +744,7 @@ export const demoApi: Api = {
     const application = result ?? state.results.find((r) => r.application_id === applicationId) ??
       (state.settings.current_cycle === cycle && sampleApplications.find((a) => a.application_id === applicationId))
     if (!application || application.user_id !== userId) throw new ApiError(404, 'Application not found.')
+    const previous = result ? {score: result.score} : {}
     if (result) {
       if (result.score === score) return
       result.score = score
@@ -717,7 +757,9 @@ export const demoApi: Api = {
         applicant_name: students(state).find(s => s.id === userId)?.name ?? null, subdomain_code: application.subdomain_code,
         score, status: 'pending', cutoff: null })
     }
-    write(state)
+    write(state, 'evaluation', result ? 'score_updated' : 'score_recorded', applicationId, {
+      round_number: round, subdomain: application.subdomain_code ?? null, before: previous, after: {score},
+    })
   },
   async applyCutoff(round, subdomain, cutoff) {
     const state = read()
@@ -737,7 +779,9 @@ export const demoApi: Api = {
       if (result.score >= cutoff) { result.status = 'qualified'; qualified++ }
       else { result.status = 'disqualified'; disqualified++ }
     }
-    write(state)
+    write(state, 'results', 'cutoff_applied', subdomain, {
+      round_number: round, subdomain, after: {cutoff}, details: {qualified, disqualified, cutoff, skipped: 0},
+    })
     return { round_number: round, subdomain, cutoff, qualified, disqualified, skipped: 0 }
   },
   async settings() {
@@ -765,8 +809,11 @@ export const demoApi: Api = {
       next.published_rounds = [...new Set(settings.published_rounds)].sort((a, b) => a - b)
       for (const number of next.published_rounds) validatePublication(state, number)
     }
+    const before = Object.fromEntries(Object.keys(settings).map(k => [k, state.settings[k as keyof EnrollmentSettings]]))
+    const publication = !settings.published_rounds ? 'settings_updated' :
+      settings.published_rounds.length < state.settings.published_rounds.length ? 'results_unpublished' : 'results_published'
     state.settings = next
-    write(state)
+    write(state, 'settings', publication, 'Enrollment settings', {before, after: settings})
     return next
   },
 }

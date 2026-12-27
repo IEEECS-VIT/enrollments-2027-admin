@@ -17,6 +17,7 @@ from pydantic import (
 )
 
 from app.db import ConditionFailedError, Database, DatabaseError
+from app import activity
 from app.db.models import User
 from app.db.repository import ApplicationsRepository, UsersRepository
 
@@ -196,6 +197,7 @@ def create_user(payload: UserCreate, users: UsersRepository) -> User:
         **payload.model_dump(),
     )
     try:
+        activity.record("students", "student_added", user.id)
         users.create_user(user, reserve_identity=True)
     except ConditionFailedError as exc:
         if created_account and not _cleanup_new_account(firebase_user.uid):
@@ -302,6 +304,8 @@ def batch_create_users(items: list[UserBatchItem], users: UsersRepository) -> Ba
         created += 1
         results.append(result)
 
+    activity.record("students", "students_imported", "CSV import", created=created, skipped=skipped,
+                    errors=errors, status="partial" if errors else "success")
     return BatchImportResult(created=created, skipped=skipped, errors=errors, results=results)
 
 
@@ -312,6 +316,9 @@ def update_user(user_id: str, payload: UserUpdate, users: UsersRepository) -> Us
     if current.reg_no != updated.reg_no or current.email.casefold() != updated.email.casefold():
         _check_unique(updated, users)
     try:
+        fields = sorted(k for k in payload.model_fields_set if getattr(current, k) != getattr(updated, k))
+        if fields:
+            activity.record("students", "student_updated", user_id, fields=fields)
         users.update_profile(current, updated)
     except ConditionFailedError as exc:
         raise AdminConflict("user_update_conflict") from exc
@@ -328,6 +335,7 @@ def delete_user(
     if applications.has_applications_for_user(user_id):
         raise AdminConflict("user_has_applications")
     try:
+        activity.record("students", "student_deleted", user_id)
         users.delete_profile(user, revision)
     except ConditionFailedError as exc:
         raise AdminConflict("user_delete_conflict") from exc

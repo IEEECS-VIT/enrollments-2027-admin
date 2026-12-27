@@ -7,6 +7,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app import activity
 from app.admin.errors import AdminConflict, AdminResourceNotFound
 from app.admin.grading import result_is_stale
 from app.config import Settings
@@ -68,10 +69,15 @@ def update_flags(
 ) -> AppFlags:
     defaults = settings.model_dump(include=set(FlagUpdate.model_fields))
     changes = payload.model_dump(exclude_unset=True)
-    if if_match is None and changes.keys().isdisjoint({"published_rounds", "current_cycle"}):
-        return config.patch_app_flags(changes, defaults)
-
     stored = config.get_app_flags()
+    if if_match is None and changes.keys().isdisjoint({"published_rounds", "current_cycle"}):
+        # Keep the repository's partial update and concurrent initialization semantics.
+        previous = with_app_flags(settings, stored)
+        saved = config.patch_app_flags(changes, defaults)
+        activity.record("settings", "settings_updated", "Enrollment settings", cycle=saved.current_cycle,
+                        before={k: getattr(previous, k) for k in changes}, after=changes)
+        return saved
+
     if if_match is not None:
         version = stored.model_dump(mode="json")["last_modified_at"] if stored else "initial"
         if if_match.strip('"') != version:
@@ -111,6 +117,21 @@ def update_flags(
         checks.append(rounds.check_revision(record))
 
     try:
+        next_settings = current.model_copy(update=changes)
+        was = set(current.published_round_list)
+        now = set(next_settings.published_round_list)
+        affected = sorted(was ^ now)
+        action = "settings_updated"
+        if affected and current.current_cycle == next_settings.current_cycle:
+            action = "publication_changed" if was - now and now - was else (
+                "results_published" if now - was else "results_unpublished"
+            )
+        activity.record(
+            "settings", action, "Enrollment settings", cycle=current.current_cycle,
+            number=affected[0] if len(affected) == 1 else None,
+            before={k: getattr(current, k) for k in changes}, after=changes,
+            **({"rounds": affected} if affected else {}),
+        )
         return config.save_checked_flags(stored, defaults, changes, checks)
     except ConditionFailedError as exc:
         raise AdminConflict("flags_changed") from exc

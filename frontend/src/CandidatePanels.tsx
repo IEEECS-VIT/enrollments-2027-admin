@@ -55,8 +55,11 @@ export function ProfilePanel({id, close, open}: Panel & {open: (id: string) => v
   const api = useApi()
   const client = useQueryClient()
   const {config} = useCatalog()
-  const query = useQuery({queryKey: ['candidate', config.current_cycle, id], queryFn: () => api.candidate(id)})
   const [mode, setMode] = useState<'edit' | 'delete'>()
+  const query = useQuery({
+    queryKey: ['candidate', config.current_cycle, id], queryFn: () => api.candidate(id),
+    enabled: mode !== 'delete',
+  })
   const action = useAction()
   const data = query.data
   const user = data?.user

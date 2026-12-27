@@ -1,5 +1,6 @@
 """Review submitted answers and authorize a Round 1 retake."""
 
+from app import activity
 from app.admin.applications import (
     ApplicationSummary,
     application_page,
@@ -204,7 +205,7 @@ def reset_quiz(
     cycle = settings.current_cycle
     if round_id != 1:
         raise AdminConflict("reset_only_allowed_in_round_1")
-    require_application(cycle, application_id, applications)
+    application = require_application(cycle, application_id, applications)
     if get_round(cycle, round_id, rounds).status != RoundStatus.ACTIVE:
         raise AdminConflict("round_not_active")
     if round_id in settings.published_round_list:
@@ -227,6 +228,8 @@ def reset_quiz(
     if len(question_ids) > 96:
         raise AdminConflict("too_many_questions_for_atomic_reset")
     try:
+        activity.record("evaluation", "quiz_reset", application_id, cycle=cycle, number=round_id,
+                        subdomain=application.subdomain_code, questions=len(question_ids))
         responses.reset_quiz(attempt, question_ids, settings.published_rounds, result)
     except ConditionFailedError as exc:
         raise AdminConflict("quiz_changed") from exc
