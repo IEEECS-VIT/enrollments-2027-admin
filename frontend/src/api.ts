@@ -43,6 +43,9 @@ const messages: Record<string, string> = {
   round_not_closed: 'The round must be active for scoring and closed for cutoffs or publication.',
   grading_in_progress: 'Finish MCQ grading in Candidates → Evaluation before continuing.',
   cutoff_in_progress: 'Finish the current cutoff before grading MCQs.',
+  evaluation_cooldown: 'Wait 30 minutes after the latest answer before scoring.',
+  mcq_grading_required: 'Run Grade MCQs before evaluating this submission.',
+  stale_or_incomplete_results: 'Review changed submissions and finish written marks before continuing.',
   mixed_attempt_required: 'The assigned questions changed. Refresh the review before scoring.',
   round_has_no_results: 'Record scores and apply cutoffs before publishing this round.',
   round_has_pending_results: 'Apply the cutoff for every subdomain with pending scores before publishing.',
@@ -213,7 +216,7 @@ export function createApi(getToken: (() => Promise<string>) | null): Api {
 
     createRound: (number) => write(`/admin/round/${number}`, 'POST'),
     updateRound: (number, status) => write(`/admin/round/${number}`, 'PUT', { status }),
-    gradeMcqs: number => write(`/admin/round/${number}`, 'PUT', { status: 'closed', grade_mcqs: true }),
+    gradeMcqs: number => request<{grading_skipped: number}>(`/admin/round/${number}/grade-mcqs`, 'POST'),
     deleteRound: (number) => write(`/admin/round/${number}`, 'DELETE'),
 
     saveQuestion(value, id) {
@@ -236,7 +239,7 @@ export function createApi(getToken: (() => Promise<string>) | null): Api {
     firstScore: (review, score) =>
       write(application(review.id) + '/responses/round/' + review.round_number + '/score', 'POST', {
         user_id: review.user_id,
-        ...(review.mcq_grade?.written_questions ? { written_score: score } : { score }),
+        ...((review.mcq_possible && review.written_questions) || review.mcq_grade?.written_questions ? { written_score: score } : { score }),
       }),
     applyCutoff: (round, subdomain, cutoff) =>
       request<CutoffResult>(`/admin/results/round/${round}/apply-cutoff`, 'POST', { subdomain, cutoff }),

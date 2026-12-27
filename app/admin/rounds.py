@@ -48,12 +48,12 @@ def update_round_status(
     """
     cycle = settings.current_cycle
     round_ = get_round(cycle, number, rounds)
-    if grade_mcqs and (round_.status is not RoundStatus.CLOSED or status is not RoundStatus.CLOSED):
-        raise AdminConflict("round_not_closed")
-    if round_.grading_in_progress and status is not RoundStatus.CLOSED:
+    if grade_mcqs and (round_.status is RoundStatus.DRAFT or status is not round_.status):
+        raise AdminConflict("round_not_reviewable")
+    if round_.grading_in_progress and status is not round_.status:
         raise AdminConflict("grading_in_progress")
     if round_.status is status:
-        if grade_mcqs or round_.grading_in_progress:
+        if grade_mcqs:
             if number in settings.published_round_list:
                 raise AdminConflict("round_published")
             if round_.cutoff_in_progress:
@@ -73,7 +73,7 @@ def update_round_status(
 
     try:
         return rounds.save_review(
-            round_, settings.published_rounds, status=status, grading=status is RoundStatus.CLOSED,
+            round_, settings.published_rounds, status=status,
         )
     except ConditionFailedError as exc:
         raise AdminConflict("round_changed") from exc

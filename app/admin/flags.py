@@ -8,11 +8,12 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.admin.errors import AdminConflict, AdminResourceNotFound
+from app.admin.grading import result_is_stale
 from app.config import Settings
 from app.db import ConditionFailedError
 from app.db.models import ResultStatus, RoundStatus
 from app.db.models.app_flags import AppFlags
-from app.db.repository import ConfigRepository, ResultsRepository, RoundsRepository
+from app.db.repository import ConfigRepository, ResponsesRepository, ResultsRepository, RoundsRepository
 
 RoundNumber = Annotated[int, Field(ge=1, le=99)]
 
@@ -63,6 +64,7 @@ def update_flags(
     rounds: RoundsRepository,
     results: ResultsRepository,
     if_match: str | None,
+    responses: ResponsesRepository,
 ) -> AppFlags:
     defaults = settings.model_dump(include=set(FlagUpdate.model_fields))
     changes = payload.model_dump(exclude_unset=True)
@@ -99,6 +101,10 @@ def update_flags(
         scores = results.get_latest_results_for_round(current.current_cycle, number)
         if not scores:
             raise AdminConflict("round_has_no_results")
+        for score in scores:
+            answers = responses.get_responses_from_application(current.current_cycle, number, score.application_id, consistent_read=True)
+            if score.written_pending or score.mcq_pending or result_is_stale(score, answers):
+                raise AdminConflict("stale_or_incomplete_results")
         if any(score.status == ResultStatus.PENDING for score in scores):
             raise AdminConflict("round_has_pending_results")
         # One check per round, regardless of the number of applicants.

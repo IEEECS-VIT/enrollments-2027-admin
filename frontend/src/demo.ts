@@ -342,21 +342,24 @@ function demoReview(state: State, app: Summary, number: number): Review {
     app.subdomain_code === 'CC' ? 'I used a sliding window and stored each character’s last index.' :
       'I built the form with mobile breakpoints, inline validation and a confirmation screen.'
   return { ...app, result, published, round_number: number, round_status: round.status,
-    mcq_grade: submitted && question?.type === 'mcq'
-      ? { earned: Number(response === question.correct), possible: 1, written_questions: 0 } : null,
-    can_score: round.status !== 'draft' && !published,
+    mcq_grade: submitted && question?.type === 'mcq' && result?.mcq_score != null
+      ? { earned: result.mcq_score, possible: 1, written_questions: 0 } : null,
+    mcq_grading_required: submitted && question?.type === 'mcq' && result?.mcq_score == null && !result,
+    can_score: round.status !== 'draft' && !published && !(submitted && question?.type === 'mcq' && !result),
     attempt: submitted ? { started_at: '2027-01-12T09:00:00Z', expires_at: null, question_ids: [id] } : null,
     responses: submitted ? [{ id, question, response }] : [] }
 }
 
 function gradeDemoRound(state: State, number: number) {
   requireUnpublished(state, number)
-  if (findRound(state, number).status !== 'closed') throw new ApiError(409, 'Close the round first.')
+  if (findRound(state, number).status === 'draft') throw new ApiError(409, 'Activate the round first.')
   for (const app of demoApps(state)) {
-    const { mcq_grade: grade, result } = demoReview(state, app, number)
-    if (!grade || grade.written_questions || (result && result.mcq_score == null)) continue
-    if (result?.mcq_score === grade.earned) continue
-    const marks = { score: grade.earned, mcq_score: grade.earned, status: 'pending' as const, cutoff: null }
+    const { responses, result } = demoReview(state, app, number)
+    const answer = responses[0]
+    if (!answer || answer.question?.type !== 'mcq' || (result && result.mcq_score == null)) continue
+    const earned = Number(answer.response === answer.question.correct)
+    if (result?.mcq_score === earned) continue
+    const marks = { score: earned, mcq_score: earned, status: 'pending' as const, cutoff: null }
     if (result) Object.assign(result, marks)
     else state.results.push({
       ...marks, cycle: app.cycle, round_number: number, application_id: app.id,
@@ -455,7 +458,7 @@ export const demoApi: Api = {
     const state = read()
     return paginate(demoApps(state).filter(a => search(filters, a.user, a))
       .map(a => demoReview(state, a, round))
-      .filter(a => a.responses.length && (!filters.scored || String(!!a.result) === filters.scored)), filters)
+      .filter(a => a.responses.length && (!filters.scored || String(!!a.result && !a.result.mcq_pending && !a.result.written_pending) === filters.scored)), filters)
   },
   async review(id, round) {
     const state = read()
@@ -607,13 +610,13 @@ export const demoApi: Api = {
       throw new ApiError(409, 'Close the active round before starting another one.')
     }
     round.status = status
-    if (status === 'closed') gradeDemoRound(state, number)
     write(state)
   },
   async gradeMcqs(number) {
     const state = read()
     gradeDemoRound(state, number)
     write(state)
+    return {grading_skipped: 0}
   },
   async deleteRound(number) {
     const state = read()
@@ -715,6 +718,8 @@ export const demoApi: Api = {
     const state = read()
     if (findRound(state, round).status !== 'closed') throw new ApiError(409, 'Close the round first.')
     requireUnpublished(state, round)
+    if (state.results.some(r => r.round_number === round && r.subdomain_code === subdomain && (r.mcq_pending || r.written_pending)))
+      throw new ApiError(409, 'Review changed submissions and finish all marks before continuing.')
     if (!state.domains.some((d) => d.subdomains.some((s) => s.code === subdomain)))
       throw new ApiError(404, 'Subdomain not found.')
     if (!Number.isFinite(cutoff) || cutoff < 0 || cutoff > 9999.9)

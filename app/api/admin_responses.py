@@ -96,7 +96,7 @@ def evaluation_detail(
             settings, application_id, round_id, applications, rounds, users,
             attempts, questions, responses, results,
         )
-        if admin.role != "god" and (detail.result is not None or not detail.responses):
+        if admin.role != "god" and ((detail.result is not None and not detail.result.written_pending) or not detail.responses):
             detail.can_score = False
         return detail
 

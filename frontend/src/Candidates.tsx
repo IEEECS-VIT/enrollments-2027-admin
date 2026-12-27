@@ -12,7 +12,7 @@ import './candidates.css'
 const tabs = [
   ['evaluation', 'Evaluation'], ['users', 'All students'], ['applicants', 'Applicants'],
 ]
-type Row = { id: string; user: Student | null; owner: string; apps: Application[]; score?: number; answers?: number }
+type Row = { id: string; user: Student | null; owner: string; apps: Application[]; score?: number | string; answers?: number }
 
 export default function Candidates() {
   const { tab = tabs[0][0] } = useParams()
@@ -92,7 +92,7 @@ export default function Candidates() {
       if (evaluation) {
         const data = await api.submissions(number, filters)
         return { ...data, items: data.items.map(a => ({ id: a.id, owner: a.user_id, user: a.user,
-          apps: [a], answers: a.responses.length, score: a.result?.score })) }
+          apps: [a], answers: a.responses.length, score: a.result?.written_pending ? undefined : a.result?.mcq_pending ? 'MCQ grading pending' : a.result?.score })) }
       }
       const data = await api.applications(filters)
       return { ...data, items: data.items.map(a => ({ id: a.id, owner: a.user_id, user: a.user, apps: [a] })) }
@@ -134,7 +134,7 @@ export default function Candidates() {
       {tabs.map(([id, title]) => <Link key={id} to={'/candidates/' + id}
         aria-current={tab === id ? 'page' : undefined}>{title}</Link>)}
     </div>
-    {isGod && evaluation && round?.status === 'closed' && <GradeMcqs key={round.number} round={round} />}
+    {isGod && evaluation && round && round.status !== 'draft' && <GradeMcqs key={round.number} round={round} />}
     <section className="panel people-list">
       <div className="people-filters">
         <label className="field">Search
@@ -233,18 +233,20 @@ function GradeMcqs({round}: {round: Round}) {
   const settings = useSettings()
   const action = useAction()
   const [confirm, setConfirm] = useState(false)
+  const [skipped, setSkipped] = useState<number>()
   if (!settings.data || settings.data.current_cycle !== round.cycle || settings.data.published_rounds.includes(round.number))
     return null
   return <div className="grading-actions">
     <span>{round.grading_in_progress ? 'MCQ grading is incomplete. Retry to finish.' :
       'Correct MCQs earn 1 mark each. Written answers need manual review.'}</span>
+    {skipped !== undefined && <span>{skipped} submission{skipped === 1 ? '' : 's'} skipped during the 30-minute wait.</span>}
     <button className="btn" onClick={() => setConfirm(true)}>{round.grading_in_progress ? 'Retry grading' : 'Grade MCQs'}</button>
     {confirm && <Confirm title={'Grade MCQs for ' + roundName(round.number) + '?'}
-      description="This checks assigned MCQs across the whole round, including attempts outside your filters. Written marks and manual totals stay unchanged. Apply cutoffs again for any changed scores."
+      description="This grades eligible MCQs across the whole round, including attempts outside your filters. Answers changed within 30 minutes are skipped."
       confirmLabel="Grade round" pending={action.pending} error={action.error}
       onClose={() => {action.clear(); setConfirm(false)}}
       onConfirm={async () => {
-        if (await action.run(() => api.gradeMcqs(round.number), 'MCQ grading complete')) setConfirm(false)
+        if (await action.run(async () => { const result = await api.gradeMcqs(round.number); setSkipped(result.grading_skipped) }, 'MCQ grading complete')) setConfirm(false)
       }}/>}
   </div>
 }
