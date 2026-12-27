@@ -82,6 +82,7 @@ class RoundOut(BaseModel):
     number: int
     status: RoundStatus
     grading_in_progress: bool
+    grading_skipped: int | None = None
     created_at: datetime
     last_modified_at: datetime
 
@@ -164,6 +165,8 @@ class AdminResultOut(BaseModel):
     score: float
     mcq_score: int | None = None
     written_score: float | None = None
+    written_pending: bool = False
+    answer_revision: str | None = None
     status: ResultStatus
     cutoff: float | None = None
     created_at: datetime

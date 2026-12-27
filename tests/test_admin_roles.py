@@ -210,20 +210,17 @@ class AdminRoleTests(QuizFixture, unittest.TestCase):
             self.assertEqual(self.client.post(ROLES, json=payload).status_code, 403)
         self.assertIsNone(self.admins.get_admin(account.uid))
 
-    def test_first_score_is_fixed_for_mcqs_and_zero_is_final_for_regular_admins(self):
+    def test_mcqs_require_grading_and_regular_admin_cannot_replace_score(self):
         self.start_and_answer()
-        # Emulate a legacy submission that predates automatic scoring.
-        self.db.items.pop((self.results._pk(2027, 1), self.results._sk("app-1")))
+        self.age_responses()
         self.active_claims = self.reviewer
         payload = {"user_id": "u1", "score": 0}
-        self.assertTrue(self.client.get(REVIEW).json()["can_score"])
+        self.assertFalse(self.client.get(REVIEW).json()["can_score"])
+        self.assertEqual(self.client.post(FIRST, json=payload).json()["detail"], "mcq_grading_required")
         self.close_fixture_round()
-        self.assertTrue(self.client.get(REVIEW).json()["can_score"])
-        wrong = self.client.post(FIRST, json={**payload, "score": 1})
-        self.assertEqual(wrong.json()["detail"], "mcq_score_fixed")
-        saved = self.client.post(FIRST, json=payload)
-        self.assertEqual(saved.status_code, 200, saved.text)
-        self.assertEqual(saved.json()["score"], 0)
+        self.active_claims = self.admin
+        self.assertEqual(self.client.post("/admin/round/1/grade-mcqs").status_code, 200)
+        self.active_claims = self.reviewer
         self.assertFalse(self.client.get(REVIEW).json()["can_score"])
         payload["score"] = 4
         self.assertEqual(self.client.post(FIRST, json=payload).json()["detail"], "score_already_recorded")
@@ -242,6 +239,7 @@ class AdminRoleTests(QuizFixture, unittest.TestCase):
 
     def test_competing_first_score_never_overwrites_the_winner(self):
         self.seed_response("app-1", "q001")
+        self.age_responses()
         self.close_fixture_round()
         write = self.db.transact_write
 

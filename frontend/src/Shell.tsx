@@ -273,7 +273,7 @@ export default function Shell() {
               questions before activation. Only draft questions can be deleted.
             </p>
             <p>
-              <Link to="/candidates/evaluation">5. Evaluate submissions</Link> MCQs are graded automatically as answers arrive.
+              <Link to="/candidates/evaluation">5. Evaluate submissions</Link> Grade MCQs after answers have been unchanged for 30 minutes.
               Filter by unscored submissions to mark written answers.
             </p>
             <p>

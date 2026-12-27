@@ -152,6 +152,10 @@ class ResultsRepository:
             item["mcq_score"] = result.mcq_score
         if result.written_score is not None:
             item["written_score"] = result.written_score
+        if result.written_pending:
+            item["written_pending"] = True
+        if result.answer_revision is not None:
+            item["answer_revision"] = result.answer_revision
         if result.cutoff is not None and result.status is not ResultStatus.PENDING:
             item["cutoff"] = result.cutoff
         return item
@@ -183,6 +187,8 @@ class ResultsRepository:
             score=item["score"],
             mcq_score=item.get("mcq_score"),
             written_score=item.get("written_score"),
+            written_pending=item.get("written_pending", False),
+            answer_revision=item.get("answer_revision"),
             cutoff=item.get("cutoff") if item["status"] != ResultStatus.PENDING else None,
             status=item["status"],
             created_at=item["created_at"],

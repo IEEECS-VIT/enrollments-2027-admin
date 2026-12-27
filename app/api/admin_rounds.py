@@ -91,8 +91,7 @@ def update_round_endpoint(
 ) -> Round:
     """Move a round through draft -> active -> closed, or reopen a closed round.
 
-    Closing scores assigned MCQ-only attempts. For an already closed round,
-    send grade_mcqs=true to process older attempts or retry incomplete grading.
+    Send grade_mcqs=true with the current status to grade eligible attempts.
 
     Response Status:
         200: Status changed, or already had the requested value.
@@ -103,9 +102,28 @@ def update_round_endpoint(
         record = service.update_round_status(
             settings, id, payload.status, rounds, grade_mcqs=payload.grade_mcqs,
         )
-        if record.grading_in_progress:
-            return grade_round(settings, record, rounds, applications, attempts, questions, responses, results)
+        if payload.grade_mcqs:
+            record, skipped = grade_round(settings, record, rounds, applications, attempts, questions, responses, results)
+            return {**record.model_dump(), "grading_skipped": skipped}
         return record
+
+
+@router.post("/round/{id}/grade-mcqs", response_model=RoundOut, summary="Grade eligible MCQ submissions")
+def grade_mcqs_endpoint(
+    id: RoundNumber,
+    settings: Settings = Depends(get_runtime_settings),
+    rounds: RoundsRepository = Depends(get_rounds_repository),
+    applications: ApplicationsRepository = Depends(get_applications_repository),
+    attempts: AttemptsRepository = Depends(get_attempts_repository),
+    questions: QuestionsRepository = Depends(get_questions_repository),
+    responses: ResponsesRepository = Depends(get_responses_repository),
+    results: ResultsRepository = Depends(get_results_repository),
+):
+    with http_errors():
+        current = service.get_round(settings.current_cycle, id, rounds)
+        record = service.update_round_status(settings, id, current.status, rounds, grade_mcqs=True)
+        record, skipped = grade_round(settings, record, rounds, applications, attempts, questions, responses, results)
+        return {**record.model_dump(), "grading_skipped": skipped}
 
 
 @router.delete(

@@ -198,7 +198,7 @@ class AdminAccessTests(AdminEndpointsTestCase):
             for path, operations in self.app.openapi()["paths"].items()
             for method in operations
         ]
-        self.assertEqual(len(calls), 23)
+        self.assertEqual(len(calls), 24)
         self.uid = "stranger"
         for method, path in calls:
             with self.subTest(method=method, path=path):

@@ -152,6 +152,7 @@ async def apply_cutoff_endpoint(
     domains: DomainsRepository = Depends(get_domains_repository),
     applications: ApplicationsRepository = Depends(get_applications_repository),
     results: ResultsRepository = Depends(get_results_repository),
+    responses: ResponsesRepository = Depends(get_responses_repository),
 ) -> CutoffResponse:
     """Qualify scores at or above the cutoff and disqualify the rest.
 
@@ -169,4 +170,5 @@ async def apply_cutoff_endpoint(
             domains,
             applications,
             results,
+            responses,
         )

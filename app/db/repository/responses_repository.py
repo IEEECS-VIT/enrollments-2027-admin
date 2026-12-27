@@ -75,6 +75,7 @@ class ResponsesRepository:
             filter_condition=Attr(self.db.PK).begins_with(prefix)
             & Attr(self.db.SK).begins_with("RESPONSE#"),
             projection=(self.db.PK, self.db.SK),
+            consistent_read=True,
         )
         submitted: dict[str, list[str]] = {}
         for row in rows:
@@ -183,7 +184,7 @@ class ResponsesRepository:
 
     def create_response(
         self, response: Response, *, attempt_started_at: datetime | None = None,
-        active_round: Round | None = None, result_write: dict | None = None,
+        active_round: Round | None = None,
     ) -> Response:
         """Persist a new response without overwriting an existing answer."""
         now = datetime.now(timezone.utc)
@@ -197,8 +198,8 @@ class ResponsesRepository:
                 "ConditionExpression": "started_at = :started",
                 "ExpressionAttributeValues": {":started": attempt_started_at},
             }})
-        if checks or result_write:
-            self.db.transact_write([*checks, {"Put": {"Item": item, "ConditionExpression": "attribute_not_exists(PK)"}}, *([result_write] if result_write else [])])
+        if checks:
+            self.db.transact_write([*checks, {"Put": {"Item": item, "ConditionExpression": "attribute_not_exists(PK)"}}])
         else:
             self.db.put_item(item, overwrite=False)
         return stored
@@ -212,7 +213,6 @@ class ResponsesRepository:
         response: str,
         *,
         active_round: Round | None = None,
-        result_write: dict | None = None,
     ) -> Response:
         """Update an existing response while preserving its original creation timestamp."""
         if active_round:
@@ -226,7 +226,6 @@ class ResponsesRepository:
                     "ExpressionAttributeNames": {"#answer": "response"},
                     "ExpressionAttributeValues": {":answer": response, ":now": datetime.now(timezone.utc)},
                 }},
-                *([result_write] if result_write else []),
             ])
             updated = self.db.query(pk, sk_eq=sk, consistent_read=True)[0]
             return self._from_item(updated, cycle, round_number, application_id)
