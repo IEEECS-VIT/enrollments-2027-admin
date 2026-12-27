@@ -294,6 +294,11 @@ function demoApps(state: State): Summary[] {
 
 function selectedContacts(filters: Filters) {
   const state = read()
+  if (filters.selection === 'qualified') {
+    const round = findRound(state, Number(filters.round))
+    if (round.status !== 'closed' || !state.settings.published_rounds.includes(round.number))
+      throw new ApiError(409, 'Round results are unpublished.', 'round_not_published')
+  }
   const qualified = new Set(state.results.filter(r =>
     r.round_number === Number(filters.round) && r.status === 'qualified').map(r => r.application_id))
   const contacts = new Map<string, { id: string; fields: string[] }>()

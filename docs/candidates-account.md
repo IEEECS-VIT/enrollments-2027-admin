@@ -19,7 +19,7 @@ The **Admins** page at `/admins` and its API require `god`. **Account** only sho
 | Screen or action | Request | Behavior |
 | --- | --- | --- |
 | Candidate directory | `GET /admin/candidates` | One row per student with matching applications. Grouping happens before pagination. |
-| Export contacts | `GET /admin/candidates/export` | Super admins only. Use `selection=accepted` for final decisions or `selection=qualified&round=1` for a round. |
+| Export contacts | `GET /admin/candidates/export` | Super admins only. Use `selection=accepted` for final decisions or `selection=qualified&round=1` for a closed, published round. Qualified previews and downloads return HTTP 409 (`round_not_published`) while results are unpublished. |
 | Candidate profile | `GET /admin/candidates/{user_id}` | Returns the profile and all applications for this cycle. A preloaded student may have an empty list. |
 | All student profiles | `GET /admin/users` | Includes preloaded students across cycles. Supports exact `reg_no` and `email` filters. |
 | Manage a student | `POST /admin/user` and `GET`, `PUT`, or `DELETE /admin/user/{id}` | Create with `name`, `reg_no`, and `email`; `mobile_no` is optional. Students without a mobile number supply one during onboarding. A student who has applied in any cycle cannot be deleted. |

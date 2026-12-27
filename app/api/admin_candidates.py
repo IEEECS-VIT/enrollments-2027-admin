@@ -76,11 +76,11 @@ def export_candidates(
     users: UsersRepository = Depends(get_users_repository),
     domains: DomainsRepository = Depends(get_domains_repository),
 ):
-    """Download all selected contacts or request just the counts with preview=true."""
+    """Preview or download contacts. Qualified exports require a published round."""
     with http_errors():
         cycle = settings.current_cycle
         tracks, profiles = selected_contacts(
-            cycle, selection, round_number, domain, subdomain, applications, results, rounds, users
+            settings, selection, round_number, domain, subdomain, applications, results, rounds, users
         )
         response.headers["Cache-Control"] = "private, no-store"
         if preview:
