@@ -98,15 +98,38 @@ class CandidateTests(CandidateFixture):
         self.assertEqual(self.client.get(EXPORT + "?selection=accepted&preview=true").json(),
                          {"students": 1, "rows": 1, "missing_profiles": 1})
 
+    def test_qualified_preview_and_download_recheck_publication(self):
+        self.closed_round()
+        self.closed_round(2)
+        ResultsRepository(self.db).create_result(RoundResult(
+            cycle=2027, round_number=1, application_id="u1-WEB",
+            score=7, status="qualified", **STAMPS,
+        ), "u1")
+        params = {"selection": "qualified", "round": 1}
+        for preview in (True, False):
+            response = self.client.get(EXPORT, params={**params, "preview": preview})
+            self.check(response, 409, "round_not_published")
+            self.assertNotIn("content-disposition", response.headers)
+
+        self.check(self.client.put("/admin/flags", json={"published_rounds": [1]}), 200)
+        preview = self.client.get(EXPORT, params={**params, "preview": True})
+        self.assertEqual(self.check(preview, 200)["rows"], 1)
+        other = self.client.get(EXPORT, params={**params, "round": 2})
+        self.check(other, 409, "round_not_published")
+
+        self.check(self.client.put("/admin/flags", json={"published_rounds": []}), 200)
+        self.check(self.client.get(EXPORT, params=params), 409, "round_not_published")
+
     def test_qualified_uses_round_results_independently_of_final_decision(self):
         self.closed_round()
         self.apps.update_application_status("u2", 2027, "u2-CC", ApplicationStatus.ACCEPTED)
         repo = ResultsRepository(self.db)
         for app, number, status in (("u1-WEB", 1, "qualified"), ("u1-CC", 1, "qualified"),
-                                    ("u2-CC", 1, "disqualified"), ("u3-CC", 1, "pending"),
+                                    ("u2-CC", 1, "disqualified"), ("u3-CC", 1, "disqualified"),
                                     ("u2-CC", 2, "qualified")):
             repo.create_result(RoundResult(cycle=2027, round_number=number, application_id=app,
                                            score=7, status=status, **STAMPS), app.split("-")[0])
+        self.check(self.client.put("/admin/flags", json={"published_rounds": [1]}), 200)
         rows = self.contacts("qualified", round=1)[1:]
         self.assertEqual([(r[0], r[-1]) for r in rows], [("Asha Kumar", "CC"), ("Asha Kumar", "WEB")])
         self.assertEqual(self.contacts("qualified", round=1, subdomain="WEB")[1:], rows[1:])

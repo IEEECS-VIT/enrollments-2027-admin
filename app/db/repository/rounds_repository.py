@@ -6,6 +6,7 @@ from typing import Any
 
 from boto3.dynamodb.conditions import Attr
 
+from app import activity
 from ..db import Database
 from ..models import Round, RoundStatus
 from .config_repository import ConfigRepository
@@ -253,7 +254,7 @@ class RoundsRepository:
             }})
         if score_write is not None:
             writes.append(score_write)
-        self.db.transact_write(writes)
+        activity.commit(self.db, writes)
         return updated
 
     def update_round(self, round_: Round) -> Round:

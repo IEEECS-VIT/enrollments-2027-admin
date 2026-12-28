@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 from boto3.dynamodb.conditions import Attr
 
+from app import activity
 from ..db import Database
 from ..models import Response, Round, RoundAttempt, RoundStatus
 from .rounds_repository import RoundsRepository
@@ -105,7 +106,7 @@ class ResponsesRepository:
         """Remove only the observed attempt and its answers, rechecking eligibility."""
         cycle, app_id = attempt.cycle, attempt.application_id
         pk = self._pk(cycle, 1, app_id)
-        self.db.transact_write([
+        activity.commit(self.db, [
             {"ConditionCheck": {
                 "Key": {"PK": f"CYCLE#{cycle}", "SK": "ROUND#01"},
                 "ConditionExpression": "#status = :active",

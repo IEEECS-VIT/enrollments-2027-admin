@@ -5,6 +5,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
+from app import activity
 from app.admin.errors import AdminConflict, AdminInvalidInput, AdminResourceNotFound, http_errors
 from app.admin.pagination import Identifier
 from app.auth.dependencies import require_god
@@ -65,6 +66,7 @@ def add_admin(
         if uid == actor.id:
             raise AdminConflict("admin_already_exists")
         try:
+            activity.record("admins", "admin_added", uid, after={"role": "admin"})
             return admins.add_admin(actor, uid, payload.name, email)
         except ConditionFailedError as exc:
             if admins.get_admin(uid):
@@ -94,6 +96,8 @@ def update_role(
         if target.role == payload.role:
             return target
         try:
+            activity.record("admins", "role_changed", target.id,
+                            before={"role": target.role}, after={"role": payload.role})
             return admins.change_role(actor, target, payload.role)
         except ConditionFailedError as exc:
             raise AdminConflict("admin_role_changed") from exc

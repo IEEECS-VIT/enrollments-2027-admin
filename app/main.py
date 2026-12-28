@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -11,6 +11,7 @@ from app.api.admin_candidates import router as admin_candidates_router
 from app.api.admin_counts import router as admin_counts_router
 from app.api.admin_domains import router as admin_domains_router
 from app.api.admin_flags import router as admin_flags_router
+from app.api.admin_logs import router as admin_logs_router, track_admin_action
 from app.api.admin_questions import router as admin_questions_router
 from app.api.admin_responses import router as admin_responses_router
 from app.api.admin_results import router as admin_results_router
@@ -60,18 +61,13 @@ def create_app(*, include_student_routes: bool = True) -> FastAPI:
         return JSONResponse(status_code=503, content={"detail": "database_unavailable"})
 
     app.include_router(auth_router)
-    app.include_router(admin_counts_router)
-    app.include_router(admin_flags_router)
-    app.include_router(admin_users_router)
-    app.include_router(admin_candidates_router)
-    app.include_router(admin_responses_router)
-    app.include_router(admin_applications_router)
-    app.include_router(admin_rounds_router)
-    app.include_router(admin_round_configs_router)
-    app.include_router(admin_domains_router)
-    app.include_router(admin_questions_router)
-    app.include_router(admin_results_router)
-    app.include_router(admin_roles_router)
+    for router in (
+        admin_counts_router, admin_flags_router, admin_users_router, admin_candidates_router,
+        admin_responses_router, admin_applications_router, admin_rounds_router,
+        admin_round_configs_router, admin_domains_router, admin_questions_router,
+        admin_results_router, admin_roles_router, admin_logs_router,
+    ):
+        app.include_router(router, dependencies=[Depends(track_admin_action, scope="function")])
     if include_student_routes:
         app.include_router(applications_router)
         app.include_router(rounds_router)

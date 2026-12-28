@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel
 
+from app import activity
 from app.admin import candidates as service
 from app.admin.candidate_export import Selection, contacts_csv, selected_contacts
 from app.admin.candidates import Candidate
@@ -76,11 +77,11 @@ def export_candidates(
     users: UsersRepository = Depends(get_users_repository),
     domains: DomainsRepository = Depends(get_domains_repository),
 ):
-    """Download all selected contacts or request just the counts with preview=true."""
+    """Preview or download contacts. Qualified exports require a published round."""
     with http_errors():
         cycle = settings.current_cycle
         tracks, profiles = selected_contacts(
-            cycle, selection, round_number, domain, subdomain, applications, results, rounds, users
+            settings, selection, round_number, domain, subdomain, applications, results, rounds, users
         )
         response.headers["Cache-Control"] = "private, no-store"
         if preview:
@@ -89,6 +90,12 @@ def export_candidates(
                 rows=sum(uid in profiles for _, _, uid in tracks),
                 missing_profiles=len({uid for _, _, uid in tracks if uid not in profiles}),
             )
+        activity.record(
+            "exports", "contacts_exported", selection, cycle=cycle, number=round_number,
+            subdomain=subdomain, domain=activity.safe_text(domain) if domain else "All",
+            students=len(profiles), rows=sum(uid in profiles for _, _, uid in tracks),
+            missing_profiles=len({uid for _, _, uid in tracks if uid not in profiles}),
+        )
         suffix = f"-round-{round_number}" if round_number else ""
         return Response(
             contacts_csv(tracks, profiles, domains), media_type="text/csv",

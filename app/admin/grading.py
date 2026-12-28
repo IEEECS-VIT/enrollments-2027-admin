@@ -6,6 +6,7 @@ import json
 
 from pydantic import BaseModel
 
+from app import activity
 from app.admin.applications import unique_applications
 from app.config import Settings
 from app.db.models import Question, QuestionType, Response, ResultStatus, Round, RoundResult
@@ -63,7 +64,7 @@ def grade_round(
 ) -> tuple[Round, int]:
     """Grade eligible submissions in retryable batches, keeping valid manual totals."""
     cycle, number = record.cycle, record.number
-    skipped = 0
+    skipped = graded = 0
     assignments = attempts.round_assignments(cycle, number)
     if assignments:
         owners = unique_applications(applications.get_applications_by_cycle(cycle), set(assignments))
@@ -111,4 +112,10 @@ def grade_round(
                 pending.append(results.score_write(result, app.user_id, previous))
             if pending:
                 results.save_grades(record, pending)
+                graded += len(pending)
+    activity.record(
+        "evaluation", "mcqs_graded", f"Round {number}", cycle=cycle, number=number,
+        graded=graded, skipped=skipped, unchanged=len(assignments) - graded - skipped,
+        status="partial" if skipped else "success",
+    )
     return rounds.save_review(record, settings.published_rounds), skipped

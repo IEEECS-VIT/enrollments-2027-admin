@@ -7,6 +7,7 @@ from typing import Any
 
 from boto3.dynamodb.conditions import Attr
 
+from app import activity
 from ..db import Database
 from ..models import Admin
 from ..models.admin import AdminRole
@@ -177,7 +178,7 @@ class AdminsRepository:
         now = datetime.now(timezone.utc)
         admin = Admin(id=uid, firebase_uid=uid, name=name, email=email, role="admin",
                       created_at=now, last_modified_at=now)
-        self.db.transact_write([
+        activity.commit(self.db, [
             self._require_god(actor),
             {"Put": {
                 "Item": {**self.profile_item(admin), "created_by": actor.id},
@@ -189,7 +190,7 @@ class AdminsRepository:
     def change_role(self, actor: Admin, target: Admin, role: AdminRole) -> Admin:
         """Recheck the acting god and target revision together to prevent mutual demotions."""
         now = datetime.now(timezone.utc)
-        self.db.transact_write([
+        activity.commit(self.db, [
             self._require_god(actor),
             {"Update": {
                 "Key": {"PK": self._pk(target.id), "SK": self.PROFILE_SK},

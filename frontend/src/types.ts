@@ -136,6 +136,25 @@ export type Review = Submission & {
   mcq_possible?: number
 }
 export type Filters = Record<string, string>
+
+export type Activity = {
+  id: string
+  actor_id: string
+  actor: string
+  role: AdminRole
+  module: string
+  action: string
+  target: string
+  status: 'success' | 'partial' | 'failed' | 'denied'
+  created_at: string
+  cycle: number | null
+  round_number: number | null
+  subdomain: string | null
+  before: Record<string, unknown>
+  after: Record<string, unknown>
+  details: Record<string, unknown>
+}
+export type ActivityPage = { items: Activity[]; next_cursor: string | null }
 export type ExportPreview = { students: number; rows: number; missing_profiles: number }
 export type Page<T> = { items: T[]; page: number; total_pages: number; total: number; page_size: number }
 
@@ -146,6 +165,8 @@ export interface AccountCounts {
 
 export interface Api {
   login(isRestore: boolean): Promise<Admin>
+  logs(filters: Filters): Promise<ActivityPage>
+  log(id: string): Promise<Activity>
   admins(): Promise<Admin[]>
   addAdmin(input: Pick<Admin, 'name' | 'email'>): Promise<Admin>
   changeRole(target: Admin, role: AdminRole): Promise<void>

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from app import activity
 from app.admin.applications import require_application, unique_applications
 from app.admin.errors import AdminConflict, AdminInvalidInput, AdminResourceNotFound
 from app.admin.grading import answer_revision, evaluation_available_at, result_is_stale
@@ -138,6 +139,14 @@ def post_result(
         created_at=existing.created_at if existing is not None else now,
         last_modified_at=now,
     )
+    fields = {"score", "written_score", "mcq_score", "mcq_pending", "written_pending", "status", "cutoff"}
+    activity.record(
+        "evaluation", "score_updated" if existing else "score_recorded", application_id,
+        cycle=cycle, number=round_number, subdomain=application.subdomain_code,
+        before=existing.model_dump(mode="json", include=fields) if existing else None,
+        after=result.model_dump(mode="json", include=fields),
+        **({"answers_revised": True} if stale else {}),
+    )
     try:
         rounds.save_review(
             record, settings.published_rounds,
@@ -254,6 +263,15 @@ def apply_cutoff(
 
     # A skipped write may leave an old, final decision in place. Keep the
     # marker until a complete retry has applied the same cutoff to everyone.
+    previous = {r.cutoff for r in all_results if r.application_id in selected}
+    activity.record(
+        "results", "cutoff_applied", payload.subdomain, cycle=cycle,
+        number=round_number, subdomain=payload.subdomain,
+        before={"cutoff": next(iter(previous)) if len(previous) == 1 else "Mixed" if previous else None},
+        after={"cutoff": payload.cutoff}, cutoff=payload.cutoff,
+        qualified=qualified, disqualified=disqualified, skipped=skipped,
+        status="partial" if skipped else "success",
+    )
     if not skipped:
         rounds.save_review(review, settings.published_rounds)
     return CutoffResponse(

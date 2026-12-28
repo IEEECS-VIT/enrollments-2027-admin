@@ -1,6 +1,6 @@
 import { demoApi } from './demo'
 import { apiBase } from './runtime'
-import type { AccountCounts, Candidate, Detail, ExportPreview, Filters, ImportResult, Page, Review, Student, Submission, Summary } from './types'
+import type { Activity, ActivityPage, AccountCounts, Candidate, Detail, ExportPreview, Filters, ImportResult, Page, Review, Student, Submission, Summary } from './types'
 import { ApiError, type Admin, type Api, type Config, type CutoffResult, type Domain, type EnrollmentSettings, type Question, type Round, type RoundConfig, type RoundResult } from './types'
 
 export { ApiError, type Api } from './types'
@@ -158,6 +158,8 @@ export function createApi(getToken: (() => Promise<string>) | null): Api {
         throw new ApiError(502, 'Expected a CSV file from the server.')
       return response.blob()
     },
+    logs: filters => request<ActivityPage>('/admin/logs?' + new URLSearchParams(filters)),
+    log: id => request<Activity>('/admin/logs/' + segment(id)),
     admins: () => request<Admin[]>('/admin/admins'),
     addAdmin: input => request<Admin>('/admin/admins', 'POST', input),
     changeRole: (target, role) => write('/admin/admins/' + segment(target.id) + '/role', 'PUT', {

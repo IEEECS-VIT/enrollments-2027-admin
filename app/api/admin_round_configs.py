@@ -4,6 +4,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Path, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
+from app import activity
 from app.admin.errors import AdminConflict, AdminResourceNotFound, http_errors
 from app.auth.dependencies import get_current_admin
 from app.config import Settings
@@ -58,7 +59,13 @@ def save_config(number: RoundNumber, code: Code, payload: ConfigWrite, request: 
         revision['UpdateExpression'] = 'SET last_modified_at = :now'
         revision['ExpressionAttributeValues'][':now'] = now
         try:
-            configs.db.transact_write([{'Update': revision}, {'Put': put}])
+            fields = {"mcq_count", "subjective_count"}
+            activity.record(
+                "configuration", "configuration_updated" if old else "configuration_added", code,
+                cycle=settings.current_cycle, number=number, subdomain=code,
+                before=old.model_dump(include=fields) if old else None, after=record.model_dump(include=fields),
+            )
+            activity.commit(configs.db, [{'Update': revision}, {'Put': put}])
         except ConditionFailedError as exc:
             raise AdminConflict('round_config_changed') from exc
         return record
@@ -72,4 +79,9 @@ def delete_config(number: RoundNumber, code: Code, payload: ConfigDelete, settin
         revision = rounds.check_revision(round_)['ConditionCheck']
         revision['UpdateExpression'] = 'SET last_modified_at = :now'
         revision['ExpressionAttributeValues'][':now'] = datetime.now(timezone.utc)
-        configs.db.transact_write([{'Update': revision}, {'Delete': {'Key': {'PK': configs._pk(settings.current_cycle, number), 'SK': configs._sk(code)}, 'ConditionExpression': 'last_modified_at = :version', 'ExpressionAttributeValues': {':version': payload.last_modified_at}}}])
+        old = configs.get_config(settings.current_cycle, number, code)
+        if old:
+            activity.record("configuration", "configuration_deleted", code, cycle=settings.current_cycle,
+                            number=number, subdomain=code,
+                            before=old.model_dump(include={"mcq_count", "subjective_count"}))
+        activity.commit(configs.db, [{'Update': revision}, {'Delete': {'Key': {'PK': configs._pk(settings.current_cycle, number), 'SK': configs._sk(code)}, 'ConditionExpression': 'last_modified_at = :version', 'ExpressionAttributeValues': {':version': payload.last_modified_at}}}])
