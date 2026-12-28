@@ -39,7 +39,7 @@ export default function Results() {
   const editable = isGod && closed && settings.isSuccess && settings.data.current_cycle === config.current_cycle && !published
   const results = useRoundResults(round, userFilter)
   const subs = domains.flatMap((d) => d.subdomains)
-  const rows = (results.data ?? []).filter((r) => !subdomain || r.subdomain_code === subdomain)
+  const rows = (results.data ?? []).filter((r) => !r.mcq_pending && !r.written_pending && (!subdomain || r.subdomain_code === subdomain))
 
   function resetLookup() {
     setUserFilter('')
@@ -197,7 +197,7 @@ function CutoffStats({ round, subdomain }: { round: number; subdomain: string })
     <button type="button" className="btn" onClick={() => void results.refetch()}>Retry</button>
   </div>
 
-  const scores = results.data.filter(r => r.subdomain_code === subdomain).map(r => r.score).sort((a, b) => a - b)
+  const scores = results.data.filter(r => !r.mcq_pending && !r.written_pending && r.subdomain_code === subdomain).map(r => r.score).sort((a, b) => a - b)
   const count = scores.length
   if (!count) return <p role="status">No scores recorded for this subdomain in {roundName(round)}.</p>
 

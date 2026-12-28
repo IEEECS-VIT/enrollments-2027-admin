@@ -1,6 +1,6 @@
 """Result management rules for admins.
 
-Expected order: close the round, post scores, apply a cutoff for each
+Expected order: score submissions, close the round, apply a cutoff for each
 subdomain, then publish the round through the app flags.
 """
 
@@ -8,15 +8,16 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from app import activity
 from app.admin.applications import require_application, unique_applications
 from app.admin.errors import AdminConflict, AdminInvalidInput, AdminResourceNotFound
-from app.admin.grading import calculate_grade
+from app.admin.grading import answer_revision, evaluation_available_at, result_is_stale
 from app.admin.questions import require_subdomain
 from app.admin.rounds import get_round
 from app.admin.schemas import MAX_SCORE, AdminResultOut, CutoffRequest, CutoffResponse, ResultWrite
 from app.config import Settings
 from app.db import ConditionFailedError
-from app.db.models import Application, ResultStatus, Round, RoundResult, RoundStatus, User
+from app.db.models import Application, QuestionType, ResultStatus, Round, RoundResult, RoundStatus, User
 from app.db.repository import (
     ApplicationsRepository,
     AttemptsRepository,
@@ -44,7 +45,7 @@ def _to_out(
 
 def review_blocker(settings: Settings, record: Round, cutoff: str | None = None) -> str | None:
     """Use the same eligibility rules for evaluation details and actual writes."""
-    if record.status is not RoundStatus.CLOSED:
+    if record.status is RoundStatus.DRAFT:
         return "round_not_closed"
     if record.number in settings.published_round_list:
         return "round_published"
@@ -87,32 +88,39 @@ def post_result(
         raise AdminResourceNotFound("application_not_found")
     applicant = users.get_user(application.user_id)
     existing = results.get_result(cycle, round_number, application_id)
+    answers = responses.get_responses_from_application(cycle, round_number, application_id, consistent_read=True)
+    available = evaluation_available_at(answers)
+    if available and available > datetime.now(timezone.utc):
+        raise AdminConflict("evaluation_cooldown")
+    stale = existing is not None and result_is_stale(existing, answers)
     # The score_write transaction also uses attribute_not_exists(PK) on insert.
-    if initial_only and existing is not None:
+    if initial_only and existing is not None and not (stale or existing.written_pending):
         raise AdminConflict("score_already_recorded")
     score = payload.score
     mcq_score = None
+    mcq_pending = False
     if initial_only or payload.written_score is not None:
         attempt = attempts.get_attempt(cycle, round_number, application_id)
         pool = questions.get_questions_for_subdomain(cycle, round_number, application.subdomain_code)
-        answers = responses.get_responses_from_application(cycle, round_number, application_id, consistent_read=True)
         if initial_only and not answers:
             raise AdminConflict("no_submitted_answers")
-        grade = calculate_grade(attempt.question_ids, {q.id: q for q in pool}, answers) if attempt else None
+        assigned = [q for q in pool if attempt and q.id in attempt.question_ids]
+        mcqs = [q for q in assigned if q.type is QuestionType.MCQ]
+        written_questions = len(assigned) - len(mcqs)
         if payload.written_score is not None:
-            if not grade or not grade.written_questions:
+            if not mcqs or not written_questions:
                 raise AdminConflict("mixed_attempt_required")
-            mcq_score = grade.earned
-            score = mcq_score + payload.written_score
-            if payload.written_score + grade.possible > MAX_SCORE:
+            mcq_score = existing.mcq_score if existing and not stale else None
+            mcq_pending = mcq_score is None
+            score = (mcq_score or 0) + payload.written_score
+            if payload.written_score + len(mcqs) > MAX_SCORE:
                 raise AdminInvalidInput("Written marks plus possible MCQ marks exceed the maximum score.")
-        elif grade:
-            if grade.written_questions:
+        elif mcqs:
+            if written_questions:
                 raise AdminInvalidInput("written_score_required")
-            if score != grade.earned:
-                raise AdminConflict("mcq_score_fixed")
-            mcq_score = grade.earned
-    if existing is not None and existing.score == score:
+            raise AdminConflict("mcq_grading_required")
+    if (existing is not None and not stale and not existing.written_pending
+            and existing.mcq_pending == mcq_pending and existing.score == score):
         if payload.written_score is None or existing.written_score == payload.written_score:
             return _to_out(existing, application, applicant)
 
@@ -124,10 +132,20 @@ def post_result(
         score=score,
         mcq_score=mcq_score,
         written_score=payload.written_score,
-        status=existing.status if existing and existing.score == score else ResultStatus.PENDING,
-        cutoff=existing.cutoff if existing and existing.score == score else None,
+        mcq_pending=mcq_pending,
+        answer_revision=answer_revision(answers),
+        status=existing.status if existing and not stale and existing.score == score else ResultStatus.PENDING,
+        cutoff=existing.cutoff if existing and not stale and existing.score == score else None,
         created_at=existing.created_at if existing is not None else now,
         last_modified_at=now,
+    )
+    fields = {"score", "written_score", "mcq_score", "mcq_pending", "written_pending", "status", "cutoff"}
+    activity.record(
+        "evaluation", "score_updated" if existing else "score_recorded", application_id,
+        cycle=cycle, number=round_number, subdomain=application.subdomain_code,
+        before=existing.model_dump(mode="json", include=fields) if existing else None,
+        after=result.model_dump(mode="json", include=fields),
+        **({"answers_revised": True} if stale else {}),
     )
     try:
         rounds.save_review(
@@ -200,6 +218,7 @@ def apply_cutoff(
     domains: DomainsRepository,
     applications: ApplicationsRepository,
     results: ResultsRepository,
+    responses: ResponsesRepository,
 ) -> CutoffResponse:
     """Qualify every scored application in a subdomain with ``score >= cutoff``.
 
@@ -209,17 +228,25 @@ def apply_cutoff(
     """
     cycle = settings.current_cycle
     record = _reviewable_round(settings, round_number, rounds, payload.subdomain)
+    if record.status is not RoundStatus.CLOSED:
+        raise AdminConflict("round_not_closed")
     require_subdomain(payload.subdomain, domains)
     records = applications.get_applications_by_cycle(cycle)
     matching_ids = {app.id for app in records if app.subdomain_code == payload.subdomain}
     selected = unique_applications(records, matching_ids)
+    all_results = results.get_latest_results_for_round(cycle, round_number)
+    for result in all_results:
+        if result.application_id in selected:
+            answers = responses.get_responses_from_application(cycle, round_number, result.application_id, consistent_read=True)
+            if result.written_pending or result.mcq_pending or result_is_stale(result, answers):
+                raise AdminConflict("stale_or_incomplete_results")
 
     # The marker prevents publication midway through a large cutoff, even when
     # it is being reapplied to previously final scores. An interrupted run can
     # be retried for the same subdomain, invalidating the previous revision.
     review = rounds.save_review(record, settings.published_rounds, cutoff=payload.subdomain)
     qualified = disqualified = skipped = 0
-    for result in results.get_latest_results_for_round(cycle, round_number):
+    for result in all_results:
         if result.application_id not in selected:
             continue
         passed = result.score >= payload.cutoff
@@ -236,6 +263,15 @@ def apply_cutoff(
 
     # A skipped write may leave an old, final decision in place. Keep the
     # marker until a complete retry has applied the same cutoff to everyone.
+    previous = {r.cutoff for r in all_results if r.application_id in selected}
+    activity.record(
+        "results", "cutoff_applied", payload.subdomain, cycle=cycle,
+        number=round_number, subdomain=payload.subdomain,
+        before={"cutoff": next(iter(previous)) if len(previous) == 1 else "Mixed" if previous else None},
+        after={"cutoff": payload.cutoff}, cutoff=payload.cutoff,
+        qualified=qualified, disqualified=disqualified, skipped=skipped,
+        status="partial" if skipped else "success",
+    )
     if not skipped:
         rounds.save_review(review, settings.published_rounds)
     return CutoffResponse(

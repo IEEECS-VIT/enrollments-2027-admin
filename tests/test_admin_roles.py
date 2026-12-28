@@ -9,9 +9,10 @@ from unittest.mock import patch
 from firebase_admin import auth, exceptions
 
 from app.db import ConditionFailedError, DatabaseError
-from app.db.models import Admin, Domain, RoundResult, RoundStatus, Subdomain
-from app.db.repository import AdminsRepository, DomainsRepository
-from test_admin_responses import LIST, REVIEW, QuizFixture
+from app.db.models import Admin, Domain, Question, RoundResult, RoundStatus, Subdomain
+from app.db.models.round_config import RoundQuestionConfig
+from app.db.repository import AdminsRepository, DomainsRepository, RoundQuestionConfigRepository
+from test_admin_responses import ATTEMPT, LIST, RESPOND, REVIEW, QuizFixture
 from test_round_endpoints import NOW
 
 FIRST = REVIEW + "/score"
@@ -210,18 +211,17 @@ class AdminRoleTests(QuizFixture, unittest.TestCase):
             self.assertEqual(self.client.post(ROLES, json=payload).status_code, 403)
         self.assertIsNone(self.admins.get_admin(account.uid))
 
-    def test_first_score_is_fixed_for_mcqs_and_zero_is_final_for_regular_admins(self):
+    def test_mcqs_require_grading_and_regular_admin_cannot_replace_score(self):
         self.start_and_answer()
+        self.age_responses()
         self.active_claims = self.reviewer
         payload = {"user_id": "u1", "score": 0}
-        self.assertEqual(self.client.post(FIRST, json=payload).status_code, 409)
+        self.assertFalse(self.client.get(REVIEW).json()["can_score"])
+        self.assertEqual(self.client.post(FIRST, json=payload).json()["detail"], "mcq_grading_required")
         self.close_fixture_round()
-        self.assertTrue(self.client.get(REVIEW).json()["can_score"])
-        wrong = self.client.post(FIRST, json={**payload, "score": 1})
-        self.assertEqual(wrong.json()["detail"], "mcq_score_fixed")
-        saved = self.client.post(FIRST, json=payload)
-        self.assertEqual(saved.status_code, 200, saved.text)
-        self.assertEqual(saved.json()["score"], 0)
+        self.active_claims = self.admin
+        self.assertEqual(self.client.post("/admin/round/1/grade-mcqs").status_code, 200)
+        self.active_claims = self.reviewer
         self.assertFalse(self.client.get(REVIEW).json()["can_score"])
         payload["score"] = 4
         self.assertEqual(self.client.post(FIRST, json=payload).json()["detail"], "score_already_recorded")
@@ -229,6 +229,33 @@ class AdminRoleTests(QuizFixture, unittest.TestCase):
         self.assertEqual(self.client.get(REVIEW).json()["result"]["score"], 0)
         self.active_claims = self.admin
         self.assertEqual(self.client.post(RESULT, json=payload).json()["score"], 4)
+
+    def test_regular_admin_scores_written_part_before_mcq_grading(self):
+        self.questions.create_question(Question(
+            cycle=2027, round_number=1, subdomain_code="CC", id="essay", type="subjective",
+            question="Explain", created_at=NOW, last_modified_at=NOW,
+        ))
+        RoundQuestionConfigRepository(self.db).create_config(RoundQuestionConfig(
+            cycle=2027, round_number=1, subdomain_code="CC", mcq_count=1, subjective_count=1,
+            created_at=NOW, last_modified_at=NOW,
+        ))
+        self.active_claims = self.student
+        assigned = self.client.post(ATTEMPT).json()["questions"]
+        for key in assigned:
+            response = self.client.post(RESPOND, json={"question_id": key, "response": "answer" if key == "essay" else "a"})
+            self.assertEqual(response.status_code, 200)
+        self.age_responses()
+        self.active_claims = self.reviewer
+        self.assertTrue(self.client.get(REVIEW).json()["can_score"])
+        saved = self.client.post(FIRST, json={"user_id": "u1", "written_score": 3})
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual((saved.json()["written_score"], saved.json()["mcq_pending"]), (3, True))
+        self.assertFalse(self.client.get(REVIEW).json()["can_score"])
+        self.assertEqual(self.client.post(FIRST, json={"user_id": "u1", "written_score": 4}).status_code, 409)
+        self.active_claims = self.admin
+        self.assertEqual(self.client.post("/admin/round/1/grade-mcqs").status_code, 200)
+        result = self.client.get(REVIEW).json()["result"]
+        self.assertEqual((result["written_score"], result["mcq_score"], result["score"], result["mcq_pending"]), (3, 1, 4, False))
 
     def test_no_submission_and_student_access_are_denied(self):
         self.close_fixture_round()
@@ -240,6 +267,7 @@ class AdminRoleTests(QuizFixture, unittest.TestCase):
 
     def test_competing_first_score_never_overwrites_the_winner(self):
         self.seed_response("app-1", "q001")
+        self.age_responses()
         self.close_fixture_round()
         write = self.db.transact_write
 

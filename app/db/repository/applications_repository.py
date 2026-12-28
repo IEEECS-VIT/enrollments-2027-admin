@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from boto3.dynamodb.conditions import Attr
 
+from app import activity
 from ..db import ConditionFailedError, Database
 from ..models import Application, ApplicationStatus
 
@@ -729,7 +730,7 @@ class ApplicationsRepository:
         updated = current.model_copy(update={"status": status, "last_modified_at": now})
         indexes = self._gsi_attributes(updated)
         sk = self._sk(current.cycle, current.id)
-        self.db.transact_write([
+        activity.commit(self.db, [
             {
                 "Update": {
                     "Key": {self.db.PK: self._pk(current.user_id), self.db.SK: sk},

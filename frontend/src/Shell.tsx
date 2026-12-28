@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import {
+  History,
   BookOpen,
   ChevronDown,
   CircleHelp,
@@ -29,6 +30,7 @@ import Settings from './Settings'
 import Candidates from './Candidates'
 import Profile from './Profile'
 import Admins from './Admins'
+import ActivityLogs from './ActivityLogs'
 import { localBackend } from './runtime'
 
 const links = [
@@ -41,6 +43,7 @@ const links = [
   { url: '/results', title: 'Results', icon: Trophy },
   { url: '/settings', title: 'Settings', icon: SettingsIcon, section: 'Portal' },
   { url: '/admins', title: 'Admins', icon: ShieldCheck, godOnly: true },
+  { url: '/logs', title: 'Activity logs', icon: History, godOnly: true },
   { url: '/profile', title: 'Account', icon: CircleUserRound },
 ]
 export default function Shell() {
@@ -210,6 +213,7 @@ export default function Shell() {
               <Route path="/candidates/:tab?" element={<Candidates key={data.config.current_cycle + pathname} />} />
               <Route path="/profile" element={<Profile />} />
               {admin.role === 'god' && <Route path="/admins" element={<Admins />} />}
+              {admin.role === 'god' && <Route path="/logs" element={<ActivityLogs />} />}
               <Route path="/results" element={<Results key={data.config.current_cycle} />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="*" element={<Navigate to="/" replace />} />
@@ -253,7 +257,7 @@ export default function Shell() {
           >
             {admin.role === 'admin' ? <>
               <p><Link to="/questions">Question bank</Link> Add and edit questions. You can delete a question while its round is in draft.</p>
-              <p><Link to="/candidates/evaluation">Evaluation</Link> Review submissions after a round closes. Enter the first score for unscored answers. Only a super admin can change saved scores.</p>
+              <p><Link to="/candidates/evaluation">Evaluation</Link> Review submissions while a round is active. Enter the first score for unscored answers. Only a super admin can change saved scores.</p>
               <p><Link to="/results">Results</Link> Check rankings and qualification. You can also view student profiles, applications, recruitment setup and settings.</p>
             </> : <>
             <p>
@@ -273,7 +277,7 @@ export default function Shell() {
               questions before activation. Only draft questions can be deleted.
             </p>
             <p>
-              <Link to="/candidates/evaluation">5. Evaluate submissions</Link> Close the round to grade MCQs automatically.
+              <Link to="/candidates/evaluation">5. Evaluate submissions</Link> Grade MCQs after answers have been unchanged for 30 minutes.
               Filter by unscored submissions to mark written answers.
             </p>
             <p>

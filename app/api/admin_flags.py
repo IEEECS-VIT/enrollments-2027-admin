@@ -10,8 +10,8 @@ from app.admin.flags import FlagUpdate, update_flags
 from app.auth.dependencies import read_or_god
 from app.config import Settings, get_settings
 from app.db.models.app_flags import AppFlags
-from app.db.repository import ConfigRepository, ResultsRepository, RoundsRepository
-from app.dependencies import get_config_repository, get_results_repository, get_rounds_repository
+from app.db.repository import ConfigRepository, ResponsesRepository, ResultsRepository, RoundsRepository
+from app.dependencies import get_config_repository, get_responses_repository, get_results_repository, get_rounds_repository
 
 router = APIRouter(
     prefix="/admin",
@@ -51,6 +51,7 @@ def update_flags_endpoint(
     config: ConfigRepository = Depends(get_config_repository),
     rounds: RoundsRepository = Depends(get_rounds_repository),
     results: ResultsRepository = Depends(get_results_repository),
+    responses: ResponsesRepository = Depends(get_responses_repository),
 ) -> AppFlags:
     """Persist the supplied flags and return the complete configuration.
 
@@ -58,4 +59,4 @@ def update_flags_endpoint(
     comma-separated string. Changing cycle clears the previous publication list.
     """
     with http_errors():
-        return update_flags(payload, settings, config, rounds, results, if_match)
+        return update_flags(payload, settings, config, rounds, results, if_match, responses)

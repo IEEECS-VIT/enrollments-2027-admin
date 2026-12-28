@@ -29,16 +29,40 @@ test('CSV covers both selection types and groups distinct tracks without losing 
   await page.getByRole('button', {name: 'Export CSV'}).click()
   await modal.getByLabel('Selection').selectOption('qualified')
   await modal.getByLabel('Subdomain').selectOption('')
+  await expect(modal.getByRole('alert')).toContainText('Round 01 results are unpublished')
+  await expect(download).toBeDisabled()
+  await page.evaluate(async () => {
+    const path = '/src/demo.ts'
+    const { demoApi } = await import(path)
+    await demoApi.applyCutoff(1, 'WEB', 80)
+    await demoApi.applyCutoff(1, 'AIML', 70)
+    await demoApi.saveSettings({ published_rounds: [1] })
+  })
+  await modal.getByRole('button', {name: 'Check again'}).click()
   await expect(modal).toContainText('2 students · 2 CSV rows')
+  await expect(download).toBeEnabled()
   const round = modal.getByRole('combobox', {name: 'Round', exact: true})
   await round.selectOption('2')
-  await expect(modal).toContainText('No matching students')
+  await expect(modal.getByRole('alert')).toContainText('Round 02 results are unpublished')
   await expect(download).toBeDisabled()
   await round.selectOption('1')
   await modal.getByRole('combobox', {name: 'Domain', exact: true}).selectOption('DESIGN')
   await expect(modal.getByLabel('Subdomain').locator('option')).toHaveCount(3)
   await expect(modal).toContainText('No matching students')
   expect(await modal.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
+  await modal.getByRole('combobox', {name: 'Domain', exact: true}).selectOption('')
+  await expect(download).toBeEnabled()
+  await page.evaluate(async () => {
+    const path = '/src/demo.ts'
+    const { demoApi } = await import(path)
+    await demoApi.saveSettings({ published_rounds: [] })
+  })
+  await download.click()
+  await expect(modal.getByRole('alert')).toContainText('Round 01 results are unpublished')
+  await expect(download).toBeDisabled()
+  await modal.getByLabel('Selection').selectOption('accepted')
+  await expect(download).toBeEnabled()
+  await expect(modal.getByRole('alert')).toHaveCount(0)
 })
 
 test('Candidates opens on Evaluation and shows three tabs in order', async ({page}) => {
@@ -104,8 +128,68 @@ test('manage preloaded students, pagination and counts', async ({page}) => {
   await expect(page.locator('.people-footer')).toContainText('1,248')
 })
 
+test('active round submissions can be scored while the round remains open', async ({page}) => {
+  await page.goto('/candidates/evaluation?round=2')
+  await page.getByLabel('Scoring').selectOption('false')
+  await page.getByText('Review', {exact: true}).first().click()
+  await expect(page.getByLabel('Score', {exact: true})).toBeVisible()
+  await page.getByLabel('Score', {exact: true}).fill('7')
+  await page.getByRole('button', {name: /Save/}).click()
+  await expect(page.getByText('Score saved')).toBeVisible()
+})
+
+test('mixed submissions accept written marks before MCQ grading', async ({page}) => {
+  await page.goto('/candidates/evaluation?round=2')
+  await page.evaluate(async () => {
+    const path = '/src/demo.ts'
+    const {demoApi} = await import(path)
+    const review = demoApi.review
+    const save = demoApi.saveResult
+    demoApi.review = async (...args: Parameters<typeof review>) => ({
+      ...await review(...args), mcq_possible: 2, written_questions: 1,
+      mcq_grade: null, can_score: true,
+    })
+    demoApi.saveResult = async (...args: Parameters<typeof save>) => {
+      if (args[4] !== 'written' || args[3] !== 4) throw new Error('Written marks not submitted')
+    }
+  })
+  await page.getByText('Review', {exact: true}).first().click()
+  await expect(page.getByText('MCQ grading pending. Written marks can be saved now.')).toBeVisible()
+  await page.getByLabel('Written marks').fill('4')
+  await page.getByRole('button', {name: /Save/}).click()
+  await expect(page.getByText('Score saved')).toBeVisible()
+})
+
+test('recent answers show the cooldown and cannot be scored', async ({page}) => {
+  await page.goto('/candidates/evaluation?round=2')
+  await page.evaluate(async () => {
+    const path = '/src/demo.ts'
+    const {demoApi} = await import(path)
+    const review = demoApi.review
+    demoApi.review = async (...args: Parameters<typeof review>) => ({
+      ...await review(...args), can_score: false,
+      evaluation_available_at: new Date(Date.now() + 30 * 60_000).toISOString(),
+    })
+  })
+  await page.getByText('Review', {exact: true}).first().click()
+  await expect(page.getByText(/Available for evaluation after/)).toBeVisible()
+  await expect(page.getByLabel('Score', {exact: true})).toHaveCount(0)
+})
+
+test('grading an active round reports submissions skipped during cooldown', async ({page}) => {
+  await page.goto('/candidates/evaluation?round=2')
+  await page.evaluate(async () => {
+    const path = '/src/demo.ts'
+    const {demoApi} = await import(path)
+    demoApi.gradeMcqs = async () => ({grading_skipped: 2})
+  })
+  await page.getByRole('button', {name: 'Grade MCQs'}).click()
+  await page.getByRole('button', {name: 'Grade round'}).click()
+  await expect(page.getByText('2 submissions skipped during the 30-minute wait.')).toBeVisible()
+})
+
 test('score drafts survive failed saves, zero moves the submission out of unscored', async ({page}) => {
-  await page.goto('/candidates/evaluation')
+  await page.goto('/candidates/evaluation?round=2')
   await page.getByLabel('Scoring').selectOption('false')
   await page.getByText('Review', {exact:true}).first().click()
   const score = page.getByLabel('Score', {exact:true})
@@ -126,17 +210,15 @@ test('score drafts survive failed saves, zero moves the submission out of unscor
   await expect(page.getByRole('alert')).toContainText('Save failed')
   await expect(score).toHaveValue('0')
   await page.getByText('Save and next').click()
-  await expect(page.locator('.drawer')).toContainText('APP-126')
-  await expect(score).toHaveValue('0')
+  await expect(page.locator('.drawer')).toContainText('APP-108')
+  await expect(score).toHaveValue('')
   await score.fill('51')
   await page.getByText('Save score').click()
   await expect(page.getByText('No submissions for this selection.')).toBeVisible()
-  await page.goto('/results')
-  await expect(page.locator('tr').filter({hasText:'STU-125'}).locator('.result-score')).toHaveText('0')
 })
 
 test('grade a closed round, including zero, without replacing manual results', async ({page}) => {
-  await page.goto('/candidates')
+  await page.goto('/candidates/evaluation?round=1')
   await page.getByRole('button', {name: 'Grade MCQs'}).click()
   await page.getByRole('button', {name: 'Grade round'}).click()
   await expect(page.getByText('MCQ grading complete')).toBeVisible()
@@ -175,12 +257,11 @@ test('active Round 1 allows a confirmed reset only for an unscored attempt', asy
   await expect(row).toHaveCount(0)
 })
 
-test('active rounds block scoring and account supports mobile logout', async ({page}) => {
+test('active rounds allow scoring and account supports mobile logout', async ({page}) => {
   await page.setViewportSize({width:375,height:820})
   await page.goto('/candidates/evaluation?round=2')
   await page.getByText('Review', {exact:true}).first().click()
-  await expect(page.locator('.drawer')).toContainText('Scoring opens after')
-  await expect(page.getByLabel('Score', {exact:true})).toHaveCount(0)
+  await expect(page.getByLabel('Score', {exact:true})).toBeVisible()
   await page.getByLabel('Close dialog').click()
   await page.getByLabel('Open navigation').click()
   await page.getByRole('link', {name:'Account',exact:true}).click()

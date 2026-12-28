@@ -50,6 +50,12 @@ class QuizFixture(RoundFixture):
             response="a", created_at=NOW, last_modified_at=NOW,
         ))
 
+    def age_responses(self, app_id="app-1", number=1):
+        answers = self.responses.get_responses_from_application(2027, number, app_id, consistent_read=True)
+        for answer in answers:
+            self.db.update_item(self.responses._pk(2027, number, app_id), self.responses._sk(answer.id),
+                                {"last_modified_at": datetime.now(timezone.utc) - timedelta(minutes=31)})
+
     def check_evaluation(self):
         stamps = {"created_at": NOW, "last_modified_at": NOW}
         domains = DomainsRepository(self.db)
@@ -80,6 +86,8 @@ class QuizFixture(RoundFixture):
 
         closed = self.client.put("/admin/round/1", json={"status": "closed"})
         self.assertEqual(closed.status_code, 200, closed.text)
+        self.age_responses()
+        self.assertEqual(self.client.post("/admin/round/1/grade-mcqs").status_code, 200)
         self.assertTrue(self.client.get(REVIEW).json()["can_score"])
         saved = self.client.post(
             "/admin/results/round/1/application/app-1", json={"user_id": "u1", "score": 0}

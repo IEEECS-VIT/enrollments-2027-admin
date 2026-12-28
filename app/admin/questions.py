@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
+from app import activity
 from app.admin.errors import AdminConflict, AdminInvalidInput, AdminResourceNotFound
 from app.admin.rounds import get_round
 from app.admin.schemas import QuestionCreate, QuestionUpdate
@@ -91,6 +92,9 @@ def create_question(
         last_modified_at=now,
         **payload.model_dump(exclude={"round", "subdomain"}),
     )
+    activity.record("questions", "question_added", question.id, cycle=cycle,
+                    number=payload.round, subdomain=payload.subdomain,
+                    after=question.model_dump(mode="json", include={"type", "timed", "time_seconds"}))
     return questions.create_question(question)
 
 
@@ -114,6 +118,15 @@ def update_question(
         **payload.model_dump(),
     )
     try:
+        # Never copy question bodies, options or the answer key to the audit trail.
+        visible = {"type", "timed", "time_seconds"}
+        fields = [k for k in ("question", "options", "correct") if getattr(current, k) != getattr(question, k)]
+        activity.record(
+            "questions", "question_updated", question_id, cycle=cycle, number=round_number,
+            subdomain=subdomain_code, before=current.model_dump(mode="json", include=visible),
+            after=question.model_dump(mode="json", include=visible),
+            **({"fields": fields} if fields else {}),
+        )
         return questions.update_question(question)
     except ConditionFailedError as exc:
         raise AdminResourceNotFound("question_not_found") from exc
@@ -134,6 +147,8 @@ def delete_question(
     if get_round(cycle, round_number, rounds).status is not RoundStatus.DRAFT:
         raise AdminConflict("round_not_draft")
     try:
+        activity.record("questions", "question_deleted", question_id, cycle=cycle,
+                        number=round_number, subdomain=subdomain_code)
         questions.delete_question(cycle, round_number, subdomain_code, question_id)
     except ConditionFailedError as exc:
         raise AdminResourceNotFound("question_not_found") from exc

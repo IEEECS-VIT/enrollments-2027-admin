@@ -10,6 +10,7 @@ from typing import Any
 
 from boto3.dynamodb.conditions import Attr
 
+from app import activity
 from ..db import Database
 from ..models import User
 
@@ -154,7 +155,7 @@ class UsersRepository:
 
         item = self._to_item(user)
         if reserve_identity:
-            self.db.transact_write([
+            activity.commit(self.db, [
                 {"Put": {"Item": item, "ConditionExpression": "attribute_not_exists(PK)"}},
                 *self._identity_writes(user),
             ])
@@ -270,7 +271,7 @@ class UsersRepository:
         if updated.mobile_no is not None:
             update["UpdateExpression"] += ", mobile_no = :mobile_no"
             update["ExpressionAttributeValues"][":mobile_no"] = updated.mobile_no
-        self.db.transact_write([
+        activity.commit(self.db, [
             {"Update": update},
             *self._identity_writes(current, release=True, keep=updated),
             *self._identity_writes(updated, keep=current),
@@ -290,7 +291,7 @@ class UsersRepository:
             "ConditionExpression": condition,
             "ExpressionAttributeValues": values,
         }
-        self.db.transact_write([
+        activity.commit(self.db, [
             {"Delete": delete},
             *self._identity_writes(user, release=True),
         ])

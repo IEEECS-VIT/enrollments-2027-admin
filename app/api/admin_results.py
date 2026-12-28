@@ -59,7 +59,7 @@ async def post_result_endpoint(
     results: ResultsRepository = Depends(get_results_repository),
     users: UsersRepository = Depends(get_users_repository),
 ) -> AdminResultOut:
-    """Record a score for a closed round, replacing any earlier one.
+    """Record a score for an active or closed round, replacing any earlier one.
 
     Send written_score for a mixed attempt. The server adds MCQ marks.
     An explicit score is a manual total. Changed totals remain pending until a cutoff.
@@ -152,6 +152,7 @@ async def apply_cutoff_endpoint(
     domains: DomainsRepository = Depends(get_domains_repository),
     applications: ApplicationsRepository = Depends(get_applications_repository),
     results: ResultsRepository = Depends(get_results_repository),
+    responses: ResponsesRepository = Depends(get_responses_repository),
 ) -> CutoffResponse:
     """Qualify scores at or above the cutoff and disqualify the rest.
 
@@ -169,4 +170,5 @@ async def apply_cutoff_endpoint(
             domains,
             applications,
             results,
+            responses,
         )

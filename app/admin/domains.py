@@ -4,11 +4,16 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from app import activity
 from app.admin.errors import AdminConflict, AdminResourceNotFound
 from app.admin.schemas import DomainUpdate, DomainWrite, SubdomainWrite
 from app.db import ConditionFailedError
 from app.db.models import Domain, Subdomain
 from app.db.repository import DomainsRepository
+
+
+def _changes(value: Domain | Subdomain) -> dict:
+    return {"name": activity.safe_text(value.name), "description": activity.safe_text(value.desc)}
 
 
 def list_domains(domains: DomainsRepository) -> list[dict]:
@@ -34,6 +39,7 @@ def create_domain(payload: DomainWrite, domains: DomainsRepository) -> Domain:
     now = datetime.now(timezone.utc)
     domain = Domain(**payload.model_dump(), created_at=now, last_modified_at=now)
     try:
+        activity.record("domains", "domain_added", domain.code, after=_changes(domain))
         return domains.create_domain(domain)
     except ConditionFailedError as exc:
         raise AdminConflict("domain_already_exists") from exc
@@ -50,17 +56,20 @@ def update_domain(code: str, payload: DomainUpdate, domains: DomainsRepository) 
         last_modified_at=current.last_modified_at,
     )
     try:
+        activity.record("domains", "domain_updated", code, before=_changes(current), after=_changes(updated))
         return domains.update_domain(updated)
     except ConditionFailedError as exc:
         raise AdminResourceNotFound("domain_not_found") from exc
 
 
 def delete_domain(code: str, domains: DomainsRepository) -> None:
-    if domains.get_domain(code) is None:
+    current = domains.get_domain(code)
+    if current is None:
         raise AdminResourceNotFound("domain_not_found")
     if domains.get_subdomains(code):
         raise AdminConflict("domain_has_subdomains")
     try:
+        activity.record("domains", "domain_deleted", code, before=_changes(current))
         domains.delete_domain(code)
     except ConditionFailedError as exc:
         raise AdminResourceNotFound("domain_not_found") from exc
@@ -83,6 +92,7 @@ def create_subdomain(
         last_modified_at=now,
     )
     try:
+        activity.record("domains", "subdomain_added", domain_code, subdomain=code, after=_changes(subdomain))
         return domains.create_subdomain(subdomain)
     except ConditionFailedError as exc:
         raise AdminConflict("subdomain_already_exists") from exc
@@ -107,16 +117,19 @@ def update_subdomain(
         last_modified_at=current.last_modified_at,
     )
     try:
+        activity.record("domains", "subdomain_updated", domain_code, subdomain=code,
+                        before=_changes(current), after=_changes(updated))
         return domains.update_subdomain(updated)
     except ConditionFailedError as exc:
         raise AdminResourceNotFound("subdomain_not_found") from exc
 
 
 def delete_subdomain(domain_code: str, code: str, domains: DomainsRepository) -> None:
-    get_subdomain(domain_code, code, domains)
+    current = get_subdomain(domain_code, code, domains)
     if domains.subdomain_in_use(domain_code, code):
         raise AdminConflict("subdomain_in_use")
     try:
+        activity.record("domains", "subdomain_deleted", domain_code, subdomain=code, before=_changes(current))
         domains.delete_subdomain(domain_code, code)
     except ConditionFailedError as exc:
         raise AdminResourceNotFound("subdomain_not_found") from exc

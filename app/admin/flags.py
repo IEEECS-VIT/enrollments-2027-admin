@@ -7,12 +7,14 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app import activity
 from app.admin.errors import AdminConflict, AdminResourceNotFound
+from app.admin.grading import result_is_stale
 from app.config import Settings
 from app.db import ConditionFailedError
 from app.db.models import ResultStatus, RoundStatus
 from app.db.models.app_flags import AppFlags
-from app.db.repository import ConfigRepository, ResultsRepository, RoundsRepository
+from app.db.repository import ConfigRepository, ResponsesRepository, ResultsRepository, RoundsRepository
 
 RoundNumber = Annotated[int, Field(ge=1, le=99)]
 
@@ -63,13 +65,19 @@ def update_flags(
     rounds: RoundsRepository,
     results: ResultsRepository,
     if_match: str | None,
+    responses: ResponsesRepository,
 ) -> AppFlags:
     defaults = settings.model_dump(include=set(FlagUpdate.model_fields))
     changes = payload.model_dump(exclude_unset=True)
-    if if_match is None and changes.keys().isdisjoint({"published_rounds", "current_cycle"}):
-        return config.patch_app_flags(changes, defaults)
-
     stored = config.get_app_flags()
+    if if_match is None and changes.keys().isdisjoint({"published_rounds", "current_cycle"}):
+        # Keep the repository's partial update and concurrent initialization semantics.
+        previous = with_app_flags(settings, stored)
+        saved = config.patch_app_flags(changes, defaults)
+        activity.record("settings", "settings_updated", "Enrollment settings", cycle=saved.current_cycle,
+                        before={k: getattr(previous, k) for k in changes}, after=changes)
+        return saved
+
     if if_match is not None:
         version = stored.model_dump(mode="json")["last_modified_at"] if stored else "initial"
         if if_match.strip('"') != version:
@@ -99,12 +107,31 @@ def update_flags(
         scores = results.get_latest_results_for_round(current.current_cycle, number)
         if not scores:
             raise AdminConflict("round_has_no_results")
+        for score in scores:
+            answers = responses.get_responses_from_application(current.current_cycle, number, score.application_id, consistent_read=True)
+            if score.written_pending or score.mcq_pending or result_is_stale(score, answers):
+                raise AdminConflict("stale_or_incomplete_results")
         if any(score.status == ResultStatus.PENDING for score in scores):
             raise AdminConflict("round_has_pending_results")
         # One check per round, regardless of the number of applicants.
         checks.append(rounds.check_revision(record))
 
     try:
+        next_settings = current.model_copy(update=changes)
+        was = set(current.published_round_list)
+        now = set(next_settings.published_round_list)
+        affected = sorted(was ^ now)
+        action = "settings_updated"
+        if affected and current.current_cycle == next_settings.current_cycle:
+            action = "publication_changed" if was - now and now - was else (
+                "results_published" if now - was else "results_unpublished"
+            )
+        activity.record(
+            "settings", action, "Enrollment settings", cycle=current.current_cycle,
+            number=affected[0] if len(affected) == 1 else None,
+            before={k: getattr(current, k) for k in changes}, after=changes,
+            **({"rounds": affected} if affected else {}),
+        )
         return config.save_checked_flags(stored, defaults, changes, checks)
     except ConditionFailedError as exc:
         raise AdminConflict("flags_changed") from exc

@@ -35,6 +35,7 @@ test('live client sends Results and Settings requests to the expected routes', a
     await api.results(1)
     await api.userResults(1, 'STU-1')
     await api.saveResult(1, 'APP-1', 'STU-1', 85)
+    await api.firstScore({ id: 'APP-1', user_id: 'STU-1', round_number: 1, mcq_possible: 2, written_questions: 1 } as never, 3)
     await api.applyCutoff(1, 'WEB', 80)
     const settings = await api.settings()
     if (settings.current_cycle !== 2027 || settings.quiz_grace_seconds !== 15 || settings.published_rounds.length)
@@ -50,6 +51,7 @@ test('live client sends Results and Settings requests to the expected routes', a
     { method: 'GET', path: '/admin/results/round/1', body: null },
     { method: 'GET', path: '/admin/results/round/1/user/STU-1', body: null },
     { method: 'POST', path: '/admin/results/round/1/application/APP-1', body: { user_id: 'STU-1', score: 85 } },
+    { method: 'POST', path: '/admin/applications/APP-1/responses/round/1/score', body: { user_id: 'STU-1', written_score: 3 } },
     { method: 'POST', path: '/admin/results/round/1/apply-cutoff', body: { subdomain: 'WEB', cutoff: 80 } },
     { method: 'GET', path: '/admin/flags', body: null },
     { method: 'PUT', path: '/admin/flags', body: { enrollment_open: false } },

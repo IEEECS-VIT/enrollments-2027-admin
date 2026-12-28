@@ -1,6 +1,6 @@
 import { demoApi } from './demo'
 import { apiBase } from './runtime'
-import type { AccountCounts, Candidate, Detail, ExportPreview, Filters, ImportResult, Page, Review, Student, Submission, Summary } from './types'
+import type { Activity, ActivityPage, AccountCounts, Candidate, Detail, ExportPreview, Filters, ImportResult, Page, Review, Student, Submission, Summary } from './types'
 import { ApiError, type Admin, type Api, type Config, type CutoffResult, type Domain, type EnrollmentSettings, type Question, type Round, type RoundConfig, type RoundResult } from './types'
 
 export { ApiError, type Api } from './types'
@@ -40,9 +40,12 @@ const messages: Record<string, string> = {
   round_has_questions: 'Remove the questions from this round first.',
   round_not_draft: 'Only draft rounds allow this action.',
   flags_changed: 'Another admin updated the settings. Review the latest values before saving again.',
-  round_not_closed: 'Close the round before scoring, applying cutoffs or publishing results.',
+  round_not_closed: 'The round must be active for scoring and closed for cutoffs or publication.',
   grading_in_progress: 'Finish MCQ grading in Candidates → Evaluation before continuing.',
   cutoff_in_progress: 'Finish the current cutoff before grading MCQs.',
+  evaluation_cooldown: 'Wait 30 minutes after the latest answer before scoring.',
+  mcq_grading_required: 'Run Grade MCQs before evaluating this submission.',
+  stale_or_incomplete_results: 'Review changed submissions and finish written marks before continuing.',
   mixed_attempt_required: 'The assigned questions changed. Refresh the review before scoring.',
   round_has_no_results: 'Record scores and apply cutoffs before publishing this round.',
   round_has_pending_results: 'Apply the cutoff for every subdomain with pending scores before publishing.',
@@ -155,6 +158,8 @@ export function createApi(getToken: (() => Promise<string>) | null): Api {
         throw new ApiError(502, 'Expected a CSV file from the server.')
       return response.blob()
     },
+    logs: filters => request<ActivityPage>('/admin/logs?' + new URLSearchParams(filters)),
+    log: id => request<Activity>('/admin/logs/' + segment(id)),
     admins: () => request<Admin[]>('/admin/admins'),
     addAdmin: input => request<Admin>('/admin/admins', 'POST', input),
     changeRole: (target, role) => write('/admin/admins/' + segment(target.id) + '/role', 'PUT', {
@@ -213,7 +218,7 @@ export function createApi(getToken: (() => Promise<string>) | null): Api {
 
     createRound: (number) => write(`/admin/round/${number}`, 'POST'),
     updateRound: (number, status) => write(`/admin/round/${number}`, 'PUT', { status }),
-    gradeMcqs: number => write(`/admin/round/${number}`, 'PUT', { status: 'closed', grade_mcqs: true }),
+    gradeMcqs: number => request<{grading_skipped: number}>(`/admin/round/${number}/grade-mcqs`, 'POST'),
     deleteRound: (number) => write(`/admin/round/${number}`, 'DELETE'),
 
     saveQuestion(value, id) {
@@ -236,7 +241,7 @@ export function createApi(getToken: (() => Promise<string>) | null): Api {
     firstScore: (review, score) =>
       write(application(review.id) + '/responses/round/' + review.round_number + '/score', 'POST', {
         user_id: review.user_id,
-        ...(review.mcq_grade?.written_questions ? { written_score: score } : { score }),
+        ...((review.mcq_possible && review.written_questions) || review.mcq_grade?.written_questions ? { written_score: score } : { score }),
       }),
     applyCutoff: (round, subdomain, cutoff) =>
       request<CutoffResult>(`/admin/results/round/${round}/apply-cutoff`, 'POST', { subdomain, cutoff }),

@@ -8,6 +8,7 @@ from typing import Any
 from boto3.dynamodb.conditions import Attr
 from pydantic import ValidationError
 
+from app import activity
 from ..db import ConditionFailedError, Database, DatabaseError
 from ..models.app_flags import AppFlags
 
@@ -106,7 +107,7 @@ class ConfigRepository:
                     **{f":{name}": value for name, value in updates.items()},
                 },
             }}
-        self.db.transact_write([write, *checks])
+        activity.commit(self.db, [write, *checks])
         return saved
 
     def patch_app_flags(self, changes: dict[str, Any], defaults: dict[str, Any]) -> AppFlags:

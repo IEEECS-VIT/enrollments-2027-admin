@@ -1,5 +1,6 @@
 """Exercise automatic MCQ marks through the student and admin routes."""
 
+from datetime import datetime, timedelta, timezone
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -30,6 +31,14 @@ class McqScenarios(QuizFixture):
         self.assertEqual(closed.status_code, 200, closed.text)
         self.assertFalse(closed.json()["grading_in_progress"])
 
+    def age_answers(self):
+        for answer in self.responses.get_responses_from_application(2027, 1, "app-1", consistent_read=True):
+            self.db.update_item(self.responses._pk(2027, 1, "app-1"), self.responses._sk(answer.id),
+                                {"last_modified_at": datetime.now(timezone.utc) - timedelta(minutes=31)})
+
+    def grade(self):
+        return self.client.post(ROUND + "/grade-mcqs")
+
     def test_correct_wrong_skipped_and_idempotent_regrade(self):
         catalog = DomainsRepository(self.db)
         catalog.create_domain(Domain(code="TECH", name="Tech", created_at=NOW, last_modified_at=NOW))
@@ -46,13 +55,15 @@ class McqScenarios(QuizFixture):
         self.active_claims = self.admin
         current = self.client.get(REVIEW).json()
         self.assertIsNone(current["result"])
-        self.assertEqual(current["mcq_grade"], {"earned": 2, "possible": 10, "written_questions": 0})
+        self.assertIsNone(current["mcq_grade"])
         self.assertEqual(self.client.put(ROUND, json=REGRADE).status_code, 409)
         self.close_round()
+        self.age_answers()
+        self.assertEqual(self.grade().status_code, 200)
         saved = self.client.get(REVIEW).json()["result"]
         self.assertEqual((saved["score"], saved["mcq_score"], saved["status"]), (2, 2, "pending"))
         skipped = self.results.get_result(2027, 1, "app-small")
-        self.assertEqual((skipped.score, skipped.mcq_score), (0, 0))
+        self.assertIsNone(skipped)
         cutoff = self.client.post(CUTOFF, json={"subdomain": "CC", "cutoff": 2})
         self.assertEqual(cutoff.status_code, 200, cutoff.text)
         self.assertEqual(self.client.put(ROUND, json=REGRADE).status_code, 200)
@@ -75,9 +86,11 @@ class McqScenarios(QuizFixture):
         for key in self.client.post(ATTEMPT).json()["questions"]:
             self.answer(key, "Written answer" if key == "essay" else "a")
         self.close_round()
+        self.age_answers()
+        self.assertEqual(self.grade().status_code, 200)
         current = self.client.get(REVIEW).json()
         self.assertEqual(current["mcq_grade"], {"earned": 2, "possible": 2, "written_questions": 1})
-        self.assertIsNone(current["result"])
+        self.assertTrue(current["result"]["written_pending"])
         payload = {"user_id": "u1", "written_score": 3.5}
         for invalid in ({"score": 1}, {"written_score": -1}, {"written_score": 9999}):
             self.assertEqual(self.client.post(SCORE, json={**payload, **invalid}).status_code, 422)
@@ -102,8 +115,10 @@ class McqScenarios(QuizFixture):
 class McqTests(McqScenarios, TestCase):
     def test_incomplete_grading_can_retry_and_cannot_publish(self):
         self.start_and_answer()
+        self.close_round()
+        self.age_answers()
         with patch.object(ResultsRepository, "save_grades", side_effect=DatabaseError("offline")):
-            self.assertEqual(self.client.put(ROUND, json={"status": "closed"}).status_code, 503)
+            self.assertEqual(self.grade().status_code, 503)
         self.assertTrue(self.client.get(ROUND).json()["grading_in_progress"])
         for response in [
             self.client.put("/admin/flags", json={"published_rounds": [1]}),
@@ -111,7 +126,7 @@ class McqTests(McqScenarios, TestCase):
             self.client.put(ROUND, json={"status": "active"}),
         ]:
             self.assertEqual(response.json()["detail"], "grading_in_progress")
-        self.close_round()
+        self.assertEqual(self.grade().status_code, 200)
         self.assertEqual(self.client.get(REVIEW).json()["result"]["mcq_score"], 0)
 
     def test_close_racing_a_submission_cannot_miss_an_accepted_answer(self):
@@ -128,7 +143,7 @@ class McqTests(McqScenarios, TestCase):
         self.assertEqual(late.status_code, 409)
         self.assertEqual(late.json()["detail"], "round_changed")
         self.assertIsNone(self.responses.get_response(2027, 1, "app-1", key))
-        self.assertEqual(self.results.get_result(2027, 1, "app-1").score, 0)
+        self.assertIsNone(self.results.get_result(2027, 1, "app-1"))
 
 
 class DynamoMcqTests(McqScenarios, TestCase):

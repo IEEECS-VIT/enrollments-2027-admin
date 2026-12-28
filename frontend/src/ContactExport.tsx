@@ -44,6 +44,9 @@ export default function ContactExport({ initialSubdomain, close }: {
     },
   })
   const counts = preview.data
+  const unpublished = qualified && [preview.error, download.error].some(
+    error => error instanceof ApiError && error.code === 'round_not_published',
+  )
   return <Modal title="Export CSV" onClose={() => !download.isPending && close()}>
     <div className="form-stack" onChange={() => download.reset()}>
       <p>Export contacts for {config.current_cycle} across all pages. Only the filters below apply.</p>
@@ -73,7 +76,13 @@ export default function ContactExport({ initialSubdomain, close }: {
           </select>
         </label>
       </div>
-      {preview.isError ? <div className="load-error" role="alert">{preview.error.message}
+      {unpublished ? <div className="load-error" role="alert">
+        {roundName(round)} results are unpublished. Publish them in Settings before exporting qualified students.
+        <button className="btn" disabled={preview.isFetching} onClick={() => {
+          download.reset()
+          void preview.refetch()
+        }}>Check again</button>
+      </div> : preview.isError ? <div className="load-error" role="alert">{preview.error.message}
         <button className="btn" onClick={() => void preview.refetch()}>Retry</button></div> :
         <div className="export-preview" role="status">
           {!counts ? (qualified && !round ? 'No round to export.' : 'Counting students…') : <>
@@ -83,10 +92,10 @@ export default function ContactExport({ initialSubdomain, close }: {
             {counts.missing_profiles > 0 && <small>Missing profiles skipped: {counts.missing_profiles}</small>}
           </>}
         </div>}
-      {download.isError && <p className="error" role="alert">{download.error.message}</p>}
+      {download.isError && !unpublished && <p className="error" role="alert">{download.error.message}</p>}
       <div className="form-actions">
         <button className="btn" disabled={download.isPending} onClick={close}>Cancel</button>
-        <button className="btn primary" disabled={!counts?.rows || preview.isError || preview.isFetching || download.isPending}
+        <button className="btn primary" disabled={unpublished || !counts?.rows || preview.isError || preview.isFetching || download.isPending}
           onClick={() => download.mutate()}><Download size={17}/>{download.isPending ? 'Preparing…' : 'Download CSV'}</button>
       </div>
     </div>

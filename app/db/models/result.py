@@ -46,6 +46,9 @@ class RoundResult(BaseModel):
     # Null on legacy totals and explicit admin overrides. Zero is a graded score.
     mcq_score: int | None = Field(default=None, ge=0)
     written_score: float | None = Field(default=None, ge=0)
+    written_pending: bool = False
+    mcq_pending: bool = False
+    answer_revision: str | None = None
     cutoff: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     status: ResultStatus
 

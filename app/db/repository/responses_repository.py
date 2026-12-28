@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 from boto3.dynamodb.conditions import Attr
 
+from app import activity
 from ..db import Database
 from ..models import Response, Round, RoundAttempt, RoundStatus
 from .rounds_repository import RoundsRepository
@@ -75,6 +76,7 @@ class ResponsesRepository:
             filter_condition=Attr(self.db.PK).begins_with(prefix)
             & Attr(self.db.SK).begins_with("RESPONSE#"),
             projection=(self.db.PK, self.db.SK),
+            consistent_read=True,
         )
         submitted: dict[str, list[str]] = {}
         for row in rows:
@@ -99,21 +101,22 @@ class ResponsesRepository:
         return grouped
 
     def reset_quiz(
-        self, attempt: RoundAttempt, question_ids: set[str], published_rounds: str
+        self, attempt: RoundAttempt, question_ids: set[str], published_rounds: str, result=None
     ) -> None:
         """Remove only the observed attempt and its answers, rechecking eligibility."""
         cycle, app_id = attempt.cycle, attempt.application_id
         pk = self._pk(cycle, 1, app_id)
-        self.db.transact_write([
+        activity.commit(self.db, [
             {"ConditionCheck": {
                 "Key": {"PK": f"CYCLE#{cycle}", "SK": "ROUND#01"},
                 "ConditionExpression": "#status = :active",
                 "ExpressionAttributeNames": {"#status": "status"},
                 "ExpressionAttributeValues": {":active": RoundStatus.ACTIVE.value},
             }},
-            {"ConditionCheck": {
+            {"Delete" if result else "ConditionCheck": {
                 "Key": {"PK": f"CYCLE#{cycle}#ROUND#01", "SK": f"RESULT#{app_id}"},
-                "ConditionExpression": "attribute_not_exists(PK)",
+                "ConditionExpression": "last_modified_at = :version" if result else "attribute_not_exists(PK)",
+                **({"ExpressionAttributeValues": {":version": result.last_modified_at}} if result else {}),
             }},
             ConfigRepository.check_publication(cycle, published_rounds),
             {"Delete": {

@@ -6,9 +6,10 @@ import re
 from typing import Literal
 
 from app.admin.applications import matching_applications, unique_applications
-from app.admin.errors import AdminInvalidInput
+from app.admin.errors import AdminConflict, AdminInvalidInput
 from app.admin.rounds import get_round
-from app.db.models import ApplicationStatus, ResultStatus, User
+from app.config import Settings
+from app.db.models import ApplicationStatus, ResultStatus, RoundStatus, User
 from app.db.repository import (
     ApplicationsRepository, DomainsRepository, ResultsRepository,
     RoundsRepository, UsersRepository,
@@ -20,7 +21,7 @@ Track = tuple[str, str, str]  # domain, subdomain, user ID
 
 
 def selected_contacts(
-    cycle: int,
+    settings: Settings,
     selection: Selection,
     round_number: int | None,
     domain: str | None,
@@ -30,6 +31,7 @@ def selected_contacts(
     rounds: RoundsRepository,
     users: UsersRepository,
 ) -> tuple[set[Track], dict[str, User]]:
+    cycle = settings.current_cycle
     if selection == "accepted":
         if round_number is not None:
             raise AdminInvalidInput("Final acceptance does not take a round.")
@@ -38,6 +40,8 @@ def selected_contacts(
         if round_number is None:
             raise AdminInvalidInput("Choose a round to export qualified students.")
         record = get_round(cycle, round_number, rounds)
+        if record.status is not RoundStatus.CLOSED or round_number not in settings.published_round_list:
+            raise AdminConflict("round_not_published")
         if record.grading_in_progress or record.cutoff_in_progress:
             raise AdminInvalidInput("Wait for grading and cutoff updates to finish before exporting.")
         qualified = {

@@ -62,6 +62,8 @@ export interface RoundResult {
   score: number
   mcq_score?: number | null
   written_score?: number | null
+  written_pending?: boolean
+  mcq_pending?: boolean
   cutoff: number | null
   status: 'pending' | 'qualified' | 'disqualified'
 }
@@ -112,13 +114,15 @@ export type Application = {
 export type Candidate = { user_id: string; user: Student | null; applications: Application[]; cycle: number }
 export type Summary = Application & { user: Student | null }
 type Attempt = { started_at: string; expires_at: string | null; question_ids: string[] }
-type Score = Pick<RoundResult, 'score' | 'status' | 'cutoff' | 'mcq_score' | 'written_score'>
+type Score = Pick<RoundResult, 'score' | 'status' | 'cutoff' | 'mcq_score' | 'written_score' | 'written_pending' | 'mcq_pending'>
 export type Detail = Summary & {
   rounds: { number: number; status: Round['status']; attempt: Attempt | null; result: Score | null }[]
 }
 export type Submission = Summary & {
   responses: { id: string; question: Question | null; response: string }[]
   result: Score | null
+  stale?: boolean
+  evaluation_available_at?: string | null
 }
 export type Review = Submission & {
   mcq_grade?: { earned: number; possible: number; written_questions: number } | null
@@ -127,8 +131,30 @@ export type Review = Submission & {
   attempt: Attempt | null
   published: boolean
   can_score: boolean
+  mcq_grading_required?: boolean
+  written_questions?: number
+  mcq_possible?: number
 }
 export type Filters = Record<string, string>
+
+export type Activity = {
+  id: string
+  actor_id: string
+  actor: string
+  role: AdminRole
+  module: string
+  action: string
+  target: string
+  status: 'success' | 'partial' | 'failed' | 'denied'
+  created_at: string
+  cycle: number | null
+  round_number: number | null
+  subdomain: string | null
+  before: Record<string, unknown>
+  after: Record<string, unknown>
+  details: Record<string, unknown>
+}
+export type ActivityPage = { items: Activity[]; next_cursor: string | null }
 export type ExportPreview = { students: number; rows: number; missing_profiles: number }
 export type Page<T> = { items: T[]; page: number; total_pages: number; total: number; page_size: number }
 
@@ -139,6 +165,8 @@ export interface AccountCounts {
 
 export interface Api {
   login(isRestore: boolean): Promise<Admin>
+  logs(filters: Filters): Promise<ActivityPage>
+  log(id: string): Promise<Activity>
   admins(): Promise<Admin[]>
   addAdmin(input: Pick<Admin, 'name' | 'email'>): Promise<Admin>
   changeRole(target: Admin, role: AdminRole): Promise<void>
@@ -171,7 +199,7 @@ export interface Api {
   deleteSubdomain(domainCode: string, code: string): Promise<void>
   createRound(number: number): Promise<void>
   updateRound(number: number, status: Round['status']): Promise<void>
-  gradeMcqs(number: number): Promise<void>
+  gradeMcqs(number: number): Promise<{grading_skipped: number}>
   deleteRound(number: number): Promise<void>
   saveQuestion(value: QuestionInput, id?: string): Promise<void>
   deleteQuestion(question: Question): Promise<void>
