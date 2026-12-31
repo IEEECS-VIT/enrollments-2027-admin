@@ -548,6 +548,25 @@ export const demoApi: Api = {
     const state = read()
     return { students: students(state).length, admins: (state.admins ?? demoAdmins).length }
   },
+  async quizStarts() {
+    const state = read()
+    const active = state.rounds.find(r => r.status === 'active')
+    const all = new Set<string>()
+    const domains = new Map<string, Set<string>>()
+    if (active) {
+      for (const app of demoApps(state)) {
+        if (!demoReview(state, app, active.number).attempt) continue
+        all.add(app.user_id)
+        const students = domains.get(app.domain_code) ?? new Set<string>()
+        students.add(app.user_id)
+        domains.set(app.domain_code, students)
+      }
+    }
+    return {
+      cycle: state.settings.current_cycle, round_number: active?.number ?? null, total: all.size,
+      by_domain: Object.fromEntries([...domains].map(([code, students]) => [code, students.size])),
+    }
+  },
   async domains() {
     return read().domains
   },

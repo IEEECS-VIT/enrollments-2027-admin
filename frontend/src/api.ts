@@ -1,6 +1,6 @@
 import { demoApi } from './demo'
 import { apiBase } from './runtime'
-import type { Activity, ActivityPage, AccountCounts, Candidate, Detail, ExportPreview, Filters, ImportResult, Page, Review, Student, Submission, Summary } from './types'
+import type { Activity, ActivityPage, AccountCounts, Candidate, Detail, ExportPreview, Filters, ImportResult, Page, QuizStarts, Review, Student, Submission, Summary } from './types'
 import { ApiError, type Admin, type Api, type Config, type CutoffResult, type Domain, type EnrollmentSettings, type Question, type Round, type RoundConfig, type RoundResult } from './types'
 
 export { ApiError, type Api } from './types'
@@ -193,6 +193,7 @@ export function createApi(getToken: (() => Promise<string>) | null): Api {
     },
     config: () => request<Config>('/config'),
     counts: () => request<AccountCounts>('/admin/counts'),
+    quizStarts: () => request<QuizStarts>('/admin/counts/quiz-starts'),
     domains: () => request<Domain[]>('/admin/domains'),
     rounds: () => request<Round[]>('/admin/rounds'),
     roundConfigs: round => request<RoundConfig[]>(`/admin/round/${round}/configurations`),

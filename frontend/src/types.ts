@@ -163,6 +163,13 @@ export interface AccountCounts {
   admins: number
 }
 
+export interface QuizStarts {
+  cycle: number
+  round_number: number | null
+  total: number
+  by_domain: Record<string, number>
+}
+
 export interface Api {
   login(isRestore: boolean): Promise<Admin>
   logs(filters: Filters): Promise<ActivityPage>
@@ -187,6 +194,7 @@ export interface Api {
   resetQuiz(id: string): Promise<void>
   config(): Promise<Config>
   counts(): Promise<AccountCounts>
+  quizStarts(): Promise<QuizStarts>
   domains(): Promise<Domain[]>
   rounds(): Promise<Round[]>
   roundConfigs(round: number): Promise<RoundConfig[]>

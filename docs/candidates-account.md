@@ -14,6 +14,14 @@ The **Admins** page at `/admins` and its API require `god`. **Account** only sho
 - `POST /admin/admins` accepts only `name` and `email`. A successful response returns 201 with the new profile. Its `id` is the Firebase UID. New profiles always start with the `admin` role. Duplicate or disabled accounts return 409. Disallowed email domains return 422.
 - `PUT /admin/admins/{admin_id}/role` accepts `role` (`admin` or `god`) and the target's `last_modified_at` from the list. Self-changes and stale edits return 409. The transaction checks the acting super admin and the target revision together, then records the new role, timestamp and `role_changed_by`.
 
+## Dashboard quiz participation
+
+Both admin roles can see **Quiz participation** while a round is active. The dashboard refreshes the counts every minute while visible. Click the timestamp to refresh immediately.
+
+`GET /admin/counts/quiz-starts` counts students with a saved quiz attempt in the current cycle's active round, even before they submit an answer. Each student counts once per parent domain and once overall. A student who starts Web Development, Competitive Coding and UI/UX contributes one to Technical, one to Design and one to the overall total. Reset attempts stop counting until restarted.
+
+The endpoint returns `cycle`, `round_number`, `total` and `by_domain` keyed by domain code. The dashboard shows zero for domains absent from the counts and hides the panel when `round_number` is null. Each refresh queries the current cycle's applications through GSI1 and checks the matching attempt keys in batches of up to 100. Read volume scales with the number of applications and open dashboards.
+
 ## Candidates
 
 | Screen or action | Request | Behavior |

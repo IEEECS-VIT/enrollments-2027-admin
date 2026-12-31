@@ -99,6 +99,15 @@ class AttemptsRepository:
             self.db.put_item(self._to_item(attempt), overwrite=False)
         return attempt
 
+    def started_applications(self, cycle: int, round_number: int, application_ids: set[str]) -> set[str]:
+        """Check for attempt keys in batches without scanning answers or reading question IDs."""
+        owners = {self._pk(cycle, round_number, app_id): app_id for app_id in application_ids}
+        rows = self.db.batch_get(
+            ((pk, self.ATTEMPT_SK) for pk in owners),
+            consistent_read=True, projection=(self.db.PK,),
+        )
+        return {owners[row[self.db.PK]] for row in rows}
+
     def round_assignments(self, cycle: int, round_number: int) -> dict[str, list[str]]:
         """Load only the question IDs actually assigned for this round."""
         prefix = f"CYCLE#{cycle}#ROUND#{round_number:02d}#APPL#"
