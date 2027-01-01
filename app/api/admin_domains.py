@@ -37,7 +37,7 @@ CatalogCode = Annotated[str, Path(min_length=1, pattern=r"^[^#/]+$"), AfterValid
 
 
 @router.get("/domains", response_model=list[DomainDetailOut], summary="List domains")
-async def list_domains_endpoint(
+def list_domains_endpoint(
     domains: DomainsRepository = Depends(get_domains_repository),
 ) -> list[dict]:
     """Return all domains with their subdomains."""

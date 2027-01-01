@@ -1,11 +1,13 @@
 """Repository behavior against an in-memory Database substitute."""
 
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from unittest.mock import patch
 
 from boto3.dynamodb.conditions import AttributeBase, ConditionBase
 
-from app.db import ConditionFailedError, Database
+from app.db import ConditionFailedError, Database, DatabaseError
 from app.db.models import (
     Admin,
     Application,
@@ -132,6 +134,9 @@ class MemoryDatabase:
             current[field] = self.to_dynamo(value)
         self.items[key] = current
         return self.from_dynamo(current)
+
+    def delete_item(self, pk, sk):
+        self.items.pop((pk, sk), None)
 
     def scan(self, filter_condition=None, limit=None, *, projection=(), consistent_read=False):
         if limit is not None and limit < 0:
@@ -379,6 +384,65 @@ class DomainsRepositoryTests(unittest.TestCase):
         domain = Domain(code="TECH", name="Technology", created_at=NOW, last_modified_at=NOW)
         with self.assertRaises(ConditionFailedError):
             self.repo.update_domain(domain)
+
+    def test_catalog_expires_without_extending_on_cache_hits(self):
+        with (
+            patch("app.db.repository.domains_repository.monotonic", return_value=100) as clock,
+            patch.object(self.db, "scan", wraps=self.db.scan) as scan,
+        ):
+            self.assertEqual(self.repo.get_catalog(), ((), ()))
+            clock.return_value = 159
+            self.repo.get_catalog()
+            scan.assert_called_once()
+            self.assertTrue(scan.call_args.kwargs["consistent_read"])
+            clock.return_value = 160
+            self.repo.get_catalog()
+            self.assertEqual(scan.call_count, 2)
+
+    def test_every_catalog_write_clears_the_cache(self):
+        tech = Domain(code="TECH", name="Technology", created_at=NOW, last_modified_at=NOW)
+        web = Subdomain(domain_code="TECH", code="WEB", name="Web", created_at=NOW, last_modified_at=NOW)
+        renamed = tech.model_copy(update={"name": "Tech"})
+        site = web.model_copy(update={"name": "Sites"})
+        self.assertEqual(self.repo.get_catalog(), ((), ()))
+        for write, expected in (
+            (lambda: self.repo.create_domain(tech), ((tech,), ())),
+            (lambda: self.repo.create_subdomain(web), ((tech,), (web,))),
+            (lambda: self.repo.update_domain(renamed), ((renamed,), (web,))),
+            (lambda: self.repo.update_subdomain(site), ((renamed,), (site,))),
+            (lambda: self.repo.delete_subdomain("TECH", "WEB"), ((renamed,), ())),
+            (lambda: self.repo.delete_domain("TECH"), ((), ())),
+        ):
+            write()
+            self.assertEqual(self.repo.get_catalog(), expected)
+
+    def test_a_write_that_errors_after_applying_clears_the_cache(self):
+        self.repo.get_catalog()
+        tech = Domain(code="TECH", name="Technology", created_at=NOW, last_modified_at=NOW)
+        put_item = self.db.put_item
+
+        def applied_then_timed_out(*args, **kwargs):
+            put_item(*args, **kwargs)
+            raise DatabaseError("timed out")
+
+        with patch.object(self.db, "put_item", side_effect=applied_then_timed_out):
+            with self.assertRaises(DatabaseError):
+                self.repo.create_domain(tech)
+        self.assertEqual([d.code for d in self.repo.get_catalog()[0]], ["TECH"])
+
+    def test_concurrent_catalog_reads_share_one_scan(self):
+        with (
+            patch.object(self.db, "scan", wraps=self.db.scan) as scan,
+            ThreadPoolExecutor(max_workers=4) as pool,
+        ):
+            self.assertEqual(list(pool.map(lambda _: self.repo.get_catalog(), range(12))), [((), ())] * 12)
+            scan.assert_called_once()
+
+    def test_catalog_failures_are_not_cached(self):
+        with patch.object(self.db, "scan", side_effect=DatabaseError("offline")):
+            with self.assertRaises(DatabaseError):
+                self.repo.get_catalog()
+        self.assertEqual(self.repo.get_catalog(), ((), ()))
 
 
 class ApplicationsRepositoryTests(unittest.TestCase):
