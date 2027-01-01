@@ -16,6 +16,7 @@ from app.api.admin_questions import router as questions_router
 from app.api.admin_results import router as results_router
 from app.api.admin_rounds import router as rounds_router
 from app.api.admin_domains import router as domains_router
+from app.api.config import router as config_router
 from app.auth.dependencies import FirebaseClaims, get_token_claims
 from app.config import Settings, get_settings
 from app.db import ConditionFailedError, Database
@@ -213,6 +214,36 @@ class AdminAccessTests(AdminEndpointsTestCase):
 
 
 class AdminDomainTests(AdminEndpointsTestCase):
+    def test_portal_pages_share_one_catalog_scan_and_show_edits_at_once(self):
+        self.app.include_router(config_router)
+
+        def codes():
+            listed = self.check(self.client.get("/admin/domains"), 200)
+            config = self.check(self.client.get("/config"), 200)["domains"]
+            found = [[sub["code"] for d in page for sub in d["subdomains"]] for page in (listed, config)]
+            self.assertEqual(found[0], found[1])
+            return found[0]
+
+        with patch.object(self.db, "scan", wraps=self.db.scan) as scan:
+            self.assertEqual(codes(), ["CC", "WEB"])
+            self.assertEqual(codes(), ["CC", "WEB"])
+            scan.assert_called_once()
+        self.check(self.client.post("/admin/domain/TECH/subdomain/APP", json={"name": "App"}), 201)
+        self.assertEqual(codes(), ["APP", "CC", "WEB"])
+
+    def test_checks_that_guard_writes_do_not_trust_the_cached_catalog(self):
+        self.check(self.client.get("/admin/domains"), 200)
+        # Another process adds a domain and subdomain, so this one's cache is out of date.
+        stamps = {"created_at": NOW, "last_modified_at": NOW}
+        other = DomainsRepository(self.db)
+        other.create_domain(Domain(code="DSGN", name="Design", **stamps))
+        other.create_subdomain(Subdomain(domain_code="DSGN", code="UIUX", name="UI/UX", **stamps))
+        self.check(
+            self.client.post("/admin/domain/TECH/subdomain/UIUX", json={"name": "Copy"}),
+            409, "subdomain_already_exists",
+        )
+        self.check(self.client.delete("/admin/domain/DSGN"), 409, "domain_has_subdomains")
+
     def test_list_create_get_and_update_domains(self):
         listed = self.check(self.client.get("/admin/domains"), 200)
         self.assertEqual([domain["code"] for domain in listed], ["TECH"])

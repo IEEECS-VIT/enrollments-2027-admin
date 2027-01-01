@@ -18,12 +18,13 @@ def _changes(value: Domain | Subdomain) -> dict:
 
 def list_domains(domains: DomainsRepository) -> list[dict]:
     """Return domains with their child subdomains."""
+    parents, subdomains = domains.get_catalog()
     children: dict[str, list[Subdomain]] = {}
-    for subdomain in domains.get_subdomains():
+    for subdomain in subdomains:
         children.setdefault(subdomain.domain_code, []).append(subdomain)
     return [
         {**domain.model_dump(), "subdomains": children.get(domain.code, [])}
-        for domain in domains.get_domains()
+        for domain in parents
     ]
 
 

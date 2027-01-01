@@ -16,19 +16,17 @@ NOW = datetime.now(timezone.utc)
 
 
 class FakeDomainsRepository:
-    def get_domains(self):
-        return [Domain(code="TECH", name="Technology", created_at=NOW, last_modified_at=NOW)]
-
-    def get_subdomains(self):
-        return [
-            Subdomain(
+    def get_catalog(self):
+        return (
+            (Domain(code="TECH", name="Technology", created_at=NOW, last_modified_at=NOW),),
+            (Subdomain(
                 domain_code="TECH",
                 code="WEB",
                 name="Web Development",
                 created_at=NOW,
                 last_modified_at=NOW,
-            )
-        ]
+            ),),
+        )
 
 
 class FakeRoundsRepository:
@@ -62,16 +60,14 @@ def run_immediate_coroutine(coroutine):
 
 class ConfigHealthApiTests(unittest.TestCase):
     def test_config_returns_settings_catalog_and_active_round(self):
-        response = run_immediate_coroutine(
-            get_config(
-                settings=Settings(
-                    current_cycle=2027,
-                    enrollment_open=True,
-                    domain_selection_enabled=True,
-                ),
-                domains_repository=FakeDomainsRepository(),
-                rounds_repository=FakeRoundsRepository(),
-            )
+        response = get_config(
+            settings=Settings(
+                current_cycle=2027,
+                enrollment_open=True,
+                domain_selection_enabled=True,
+            ),
+            domains_repository=FakeDomainsRepository(),
+            rounds_repository=FakeRoundsRepository(),
         )
 
         self.assertEqual(response.current_cycle, 2027)
