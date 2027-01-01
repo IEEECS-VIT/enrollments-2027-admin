@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
+from threading import Lock
+from time import monotonic
+from typing import Any
+
 from boto3.dynamodb.conditions import Attr
 
 from ..db import Database
@@ -27,7 +32,11 @@ class DomainsRepository:
         enforce parent-domain existence and any restrictions on editing codes.
         Domain codes used in subdomain keys must not contain ``#``.
         Writes preserve caller-supplied timestamps.
+        ``get_catalog`` is cached for display. Checks that guard a write must
+        use the other getters, which always read the table.
     """
+
+    CATALOG_TTL_SECONDS = 60
 
     @staticmethod
     def _domain_pk(code: str) -> str:
@@ -53,6 +62,52 @@ class DomainsRepository:
             db: Shared DynamoDB ``Database`` instance.
         """
         self.db = db
+        self._catalog_lock = Lock()
+        self._catalog: tuple[tuple[Domain, ...], tuple[Subdomain, ...]] | None = None
+        self._catalog_expires = 0.0
+
+    def get_catalog(self) -> tuple[tuple[Domain, ...], tuple[Subdomain, ...]]:
+        """Return all domains and subdomains for display, reusing one scan for up to a minute.
+
+        Writes through this repository clear the cache. Changes made by another
+        process can take ``CATALOG_TTL_SECONDS`` to appear. Callers share the
+        returned models and must not modify them.
+
+        Returns:
+            tuple[tuple[Domain, ...], tuple[Subdomain, ...]]: Domains sorted by
+                code, and subdomains sorted by domain code, then code.
+
+        Raises:
+            DatabaseError: If a DynamoDB operation fails. Failures are not cached.
+            ValueError: If key parsing or model validation fails.
+            KeyError: If a stored item is missing a required attribute.
+        """
+        # Hold the lock through a miss so concurrent requests share the same scan.
+        with self._catalog_lock:
+            if self._catalog is None or monotonic() >= self._catalog_expires:
+                # A consistent read keeps a just-cleared cache from refilling with old data.
+                items = self.db.scan(
+                    filter_condition=Attr(self.db.PK).begins_with("DOMAIN#"), consistent_read=True,
+                )
+                domains = [self._from_domain_item(i) for i in items if i[self.db.SK] == "SELF"]
+                subdomains = [
+                    self._from_subdomain_item(i) for i in items if i[self.db.SK].startswith("SUBDOMAIN#")
+                ]
+                self._catalog = (
+                    tuple(sorted(domains, key=lambda domain: domain.code)),
+                    tuple(sorted(subdomains, key=lambda sub: (sub.domain_code, sub.code))),
+                )
+                self._catalog_expires = monotonic() + self.CATALOG_TTL_SECONDS
+            return self._catalog
+
+    @contextmanager
+    def _catalog_write(self) -> Iterator[None]:
+        """Clear the cache after a write, even one that failed: it may still have been applied."""
+        try:
+            yield
+        finally:
+            with self._catalog_lock:
+                self._catalog = None
 
     @staticmethod
     def _domain_sk(code: str) -> str:
@@ -205,7 +260,8 @@ class DomainsRepository:
         """
         domain.created_at = datetime.now(timezone.utc)
         domain.last_modified_at = datetime.now(timezone.utc)
-        self.db.put_item(self._to_domain_item(domain), overwrite=False)
+        with self._catalog_write():
+            self.db.put_item(self._to_domain_item(domain), overwrite=False)
         return domain
 
     def get_domain(self, code: str) -> Domain | None:
@@ -258,14 +314,16 @@ class DomainsRepository:
             DatabaseError: If a DynamoDB operation fails.
         """
         domain.last_modified_at = datetime.now(timezone.utc)
-        self.db.put_item(
-            self._to_domain_item(domain), condition=Attr(self.db.PK).exists()
-        )
+        with self._catalog_write():
+            self.db.put_item(
+                self._to_domain_item(domain), condition=Attr(self.db.PK).exists()
+            )
         return domain
 
     def delete_domain(self, code: str) -> None:
         """Delete a domain record without affecting its subdomain records."""
-        self.db.delete_item(self._domain_pk(code), self._domain_sk(code))
+        with self._catalog_write():
+            self.db.delete_item(self._domain_pk(code), self._domain_sk(code))
 
     def create_subdomain(self, subdomain: Subdomain) -> Subdomain:
         """Persist a new subdomain without overwriting an existing subdomain.
@@ -282,7 +340,8 @@ class DomainsRepository:
         """
         subdomain.created_at = datetime.now(timezone.utc)
         subdomain.last_modified_at = datetime.now(timezone.utc)
-        self.db.put_item(self._to_subdomain_item(subdomain), overwrite=False)
+        with self._catalog_write():
+            self.db.put_item(self._to_subdomain_item(subdomain), overwrite=False)
         return subdomain
 
     def get_subdomain(self, domain_code: str, code: str) -> Subdomain | None:
@@ -342,10 +401,11 @@ class DomainsRepository:
             DatabaseError: If a DynamoDB operation fails.
         """
         subdomain.last_modified_at = datetime.now(timezone.utc)
-        self.db.put_item(
-            self._to_subdomain_item(subdomain),
-            condition=Attr(self.db.PK).exists(),
-        )
+        with self._catalog_write():
+            self.db.put_item(
+                self._to_subdomain_item(subdomain),
+                condition=Attr(self.db.PK).exists(),
+            )
         return subdomain
 
     def subdomain_in_use(self, domain_code: str, code: str) -> bool:
@@ -364,6 +424,7 @@ class DomainsRepository:
 
     def delete_subdomain(self, domain_code: str, code: str) -> None:
         """Delete a single subdomain record."""
-        self.db.delete_item(
-            self._domain_pk(domain_code), self._subdomain_sk(domain_code, code)
-        )
+        with self._catalog_write():
+            self.db.delete_item(
+                self._domain_pk(domain_code), self._subdomain_sk(domain_code, code)
+            )

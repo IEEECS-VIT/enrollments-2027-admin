@@ -53,15 +53,14 @@ router = APIRouter(tags=["config"])
 
 
 @router.get("/config", response_model=ConfigResponse, summary="Get public portal configuration")
-async def get_config(
+def get_config(
     settings: Settings = Depends(get_runtime_settings),
     domains_repository: DomainsRepository = Depends(get_domains_repository),
     rounds_repository: RoundsRepository = Depends(get_rounds_repository),
 ) -> ConfigResponse:
     """Return enrollment settings, catalog, and active round for the frontend."""
     try:
-        domains = domains_repository.get_domains()
-        subdomains = domains_repository.get_subdomains()
+        domains, subdomains = domains_repository.get_catalog()
         active_round = rounds_repository.get_active_round(settings.current_cycle)
     except DatabaseError as exc:
         raise HTTPException(

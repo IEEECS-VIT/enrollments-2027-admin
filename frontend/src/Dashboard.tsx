@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import {
   ArrowRight,
   ArrowUpRight,
@@ -131,6 +132,7 @@ export default function Dashboard() {
           </button>
         </div>
       )}
+      <QuizParticipation />
       <div className="dashboard-bottom">
         <section className="panel">
           <div className="panel-title">
@@ -175,5 +177,67 @@ export default function Dashboard() {
         </section>
       </div>
     </>
+  )
+}
+
+function QuizParticipation() {
+  const { api } = useSession()
+  const { config, domains, rounds } = useCatalog()
+  const client = useQueryClient()
+  const active = rounds.find(r => r.status === 'active')?.number ?? null
+  const starts = useQuery({
+    queryKey: ['quiz-starts', config.current_cycle, active],
+    queryFn: () => api.quizStarts(),
+    refetchInterval: 60_000,
+    gcTime: 0,
+  })
+  const { data } = starts
+  const changed = data && (data.cycle !== config.current_cycle || data.round_number !== active)
+  useEffect(() => {
+    // A different admin may have closed or switched rounds while this page was open.
+    if (changed) void client.invalidateQueries({ queryKey: ['setup'] })
+  }, [changed, client])
+
+  if (active === null || changed) return null
+  const names = new Map(domains.map(d => [d.code, d.name]))
+  const codes = new Set([...names.keys(), ...Object.keys(data?.by_domain ?? {})])
+  return (
+    <section className="panel participation" aria-labelledby="participation-title">
+      <div className="participation-header">
+        <h2 id="participation-title">Round participation <span>{roundName(active)}</span></h2>
+        <button className="refresh" onClick={() => void starts.refetch()} disabled={starts.isFetching}
+          aria-label="Refresh round participation" title="Check for the latest count · Checks automatically every minute">
+          <RefreshCw size={14} className={starts.isFetching ? 'spin' : ''} />
+          {starts.isFetching ? 'Checking…' : starts.isError ? 'Retry' : data?.counted_at ?
+            'Counted at ' + new Date(data.counted_at).toLocaleTimeString('en-IN', {hour: 'numeric', minute: '2-digit'}) : 'Refresh'}
+        </button>
+      </div>
+      {starts.isError ? <p role="alert">Could not refresh round participation.</p> :
+        !data ? <p role="status">Counting students…</p> : <>
+          <div className="participation-body">
+            <div className="participation-total">
+              <strong>{data.total.toLocaleString('en-IN')}</strong>
+              Unique students
+            </div>
+            <dl>
+              {[...codes].map(code => {
+                const count = data.by_domain[code] ?? 0
+                return (
+                  <div key={code}>
+                    <dt>{names.get(code) ?? code}</dt>
+                    <dd>
+                      {count.toLocaleString('en-IN')}
+                      <span className="participation-meter" aria-hidden="true">
+                        <span style={{ width: (data.total ? 100 * count / data.total : 0) + '%' }} />
+                      </span>
+                    </dd>
+                  </div>
+                )
+              })}
+            </dl>
+          </div>
+          <p>Students count when they open the quiz or task, even before submitting. Each counts once per domain and once overall.</p>
+        </>}
+    </section>
   )
 }

@@ -48,7 +48,7 @@ def list_questions(
     codes = (
         [subdomain_code]
         if subdomain_code is not None
-        else sorted({subdomain.code for subdomain in domains.get_subdomains()})
+        else sorted({subdomain.code for subdomain in domains.get_catalog()[1]})
     )
     found: list[Question] = []
     for number in numbers:

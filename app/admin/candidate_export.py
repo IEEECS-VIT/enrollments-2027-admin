@@ -68,8 +68,9 @@ def _cell(value: str) -> str:
 
 
 def contacts_csv(tracks: set[Track], profiles: dict[str, User], domains: DomainsRepository) -> bytes:
-    parents = {d.code: d.name for d in domains.get_domains()}
-    children = {(s.domain_code, s.code): s.name for s in domains.get_subdomains()}
+    catalog, subdomains = domains.get_catalog()
+    parents = {d.code: d.name for d in catalog}
+    children = {(s.domain_code, s.code): s.name for s in subdomains}
     output = io.StringIO(newline="")
     writer = csv.writer(output)
     writer.writerow(["Name", "Registration No.", "Email", "Mobile", "Domain", "Subdomain"])
