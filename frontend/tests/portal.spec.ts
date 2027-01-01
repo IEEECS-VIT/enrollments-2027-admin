@@ -94,6 +94,44 @@ test('student and admin cards appear below setup totals and above rounds', async
   }
 })
 
+test('round participation follows the active round, including resets, without counting subdomains twice', async ({ page }) => {
+  await page.clock.install()
+  await page.goto('/')
+  const panel = page.getByRole('region', { name: /Round participation/ })
+  await expect(panel).toContainText('even before submitting')
+  await expect(panel.getByRole('button')).toContainText('Counted at')
+  const total = panel.locator('.participation-total strong')
+  await expect(panel.getByRole('heading')).toContainText('Round 02')
+  await expect(total).toHaveText('2')
+  await expect(panel.locator('dt')).toHaveText(['Technical', 'Design', 'Management'])
+  await expect(panel.locator('dd')).toHaveText(['2', '0', '0'])
+  await page.evaluate(async () => {
+    const path = '/src/demo.ts'
+    const { demoApi } = await import(path)
+    await demoApi.updateRound(2, 'closed')
+    await demoApi.updateRound(1, 'active')
+  })
+  await page.clock.fastForward(61_000)
+  await expect(panel.getByRole('heading')).toContainText('Round 01')
+  // Seven attempts, including two Technical subdomains for STU-104.
+  await expect(total).toHaveText('6')
+  await expect(panel.locator('dd')).toHaveText(['6', '0', '0'])
+  await page.evaluate(async () => {
+    const path = '/src/demo.ts'
+    const { demoApi } = await import(path)
+    await demoApi.resetQuiz('APP-125')
+  })
+  await panel.getByRole('button', { name: 'Refresh round participation' }).click()
+  await expect(total).toHaveText('5')
+  await page.evaluate(async () => {
+    const path = '/src/demo.ts'
+    await (await import(path)).demoApi.updateRound(1, 'closed')
+  })
+  await page.clock.fastForward(61_000)
+  await expect(page.getByRole('heading', {name: 'No active round'})).toBeVisible()
+  await expect(panel).toHaveCount(0)
+})
+
 test('Admins is separate from Account and prevents duplicate accounts', async ({ page }) => {
   await page.goto('/profile')
   await expect(page.locator('.profile-band')).toBeVisible()

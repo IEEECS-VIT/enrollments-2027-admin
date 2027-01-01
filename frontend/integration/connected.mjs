@@ -268,6 +268,8 @@ async function checkPortal(page, student) {
   await go('/')
   await button('Sign in as local super admin').click()
   await expect(page.locator('.account-stat strong')).toHaveText(['6', '2'])
+  await expect(page.locator('.participation-total strong')).toHaveText('2')
+  await expect(page.locator('.participation dl > div').filter({hasText: 'Technical'})).toContainText('2')
   await page.getByRole('link', { name: 'Admins', exact: true }).click()
   await button('Add admin').click()
   const reviewerId = 'review-' + crypto.randomUUID()
@@ -366,6 +368,10 @@ async function checkPortal(page, student) {
     await page.reload()
     await expect(page.getByLabel('Publish Round 01')).toBeChecked({ checked })
     await checkPublication(student, checked)
+    if (checked) {
+      await go('/')
+      await expect(page.locator('.participation-total strong')).toHaveText('3')
+    }
     await go('/results')
     if (checked) {
       await expect(page.getByText('Round 01 results are published.', { exact: false })).toBeVisible()
