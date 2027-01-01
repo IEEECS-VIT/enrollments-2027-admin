@@ -166,6 +166,7 @@ export interface AccountCounts {
 export interface QuizStarts {
   cycle: number
   round_number: number | null
+  counted_at: string | null
   total: number
   by_domain: Record<string, number>
 }

@@ -36,6 +36,7 @@ def main() -> None:
     prepare_auth("local-god", "god@example.com", "Local Super Admin")
     prepare_auth("local-student-112", "student112@example.com", "Rohan Kapoor")
 
+    from app.admin.participation import ParticipationCache
     from app.dependencies import get_database
     from app.db.repository import QuestionsRepository, RoundQuestionConfigRepository
     from app.main import create_app
@@ -53,6 +54,8 @@ def main() -> None:
         mix = configs.get_config(2027, 2, "WEB")
         configs.update_config(mix.model_copy(update={"mcq_count": 1}))
         app = create_app()
+        # Exercise snapshot expiry during the student flow without waiting a full minute.
+        app.state.participation = ParticipationCache(ttl_seconds=1)
         routes = {
             (method.upper(), path)
             for path, operations in app.openapi()["paths"].items()

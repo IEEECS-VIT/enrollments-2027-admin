@@ -204,15 +204,15 @@ function QuizParticipation() {
   return (
     <section className="panel participation" aria-labelledby="participation-title">
       <div className="participation-header">
-        <h2 id="participation-title">Quiz participation <span>{roundName(active)}</span></h2>
+        <h2 id="participation-title">Round participation <span>{roundName(active)}</span></h2>
         <button className="refresh" onClick={() => void starts.refetch()} disabled={starts.isFetching}
-          aria-label="Refresh quiz participation" title="Refresh now · Updates automatically every minute">
+          aria-label="Refresh round participation" title="Check for the latest count · Checks automatically every minute">
           <RefreshCw size={14} className={starts.isFetching ? 'spin' : ''} />
-          {starts.isFetching ? 'Updating…' : starts.isError ? 'Retry' :
-            'Updated ' + new Date(starts.dataUpdatedAt).toLocaleTimeString('en-IN', {hour: 'numeric', minute: '2-digit'})}
+          {starts.isFetching ? 'Checking…' : starts.isError ? 'Retry' : data?.counted_at ?
+            'Counted at ' + new Date(data.counted_at).toLocaleTimeString('en-IN', {hour: 'numeric', minute: '2-digit'}) : 'Refresh'}
         </button>
       </div>
-      {starts.isError ? <p role="alert">Could not refresh quiz participation.</p> :
+      {starts.isError ? <p role="alert">Could not refresh round participation.</p> :
         !data ? <p role="status">Counting students…</p> : <>
           <div className="participation-body">
             <div className="participation-total">
@@ -236,7 +236,7 @@ function QuizParticipation() {
               })}
             </dl>
           </div>
-          <p>Students who started the quiz count once per domain and once overall.</p>
+          <p>Students count when they open the quiz or task, even before submitting. Each counts once per domain and once overall.</p>
         </>}
     </section>
   )

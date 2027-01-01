@@ -564,6 +564,7 @@ export const demoApi: Api = {
     }
     return {
       cycle: state.settings.current_cycle, round_number: active?.number ?? null, total: all.size,
+      counted_at: active ? new Date().toISOString() : null,
       by_domain: Object.fromEntries([...domains].map(([code, students]) => [code, students.size])),
     }
   },

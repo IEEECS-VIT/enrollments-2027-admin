@@ -6,6 +6,7 @@ from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.admin.participation import ParticipationCache
 from app.api.admin_applications import router as admin_applications_router
 from app.api.admin_candidates import router as admin_candidates_router
 from app.api.admin_counts import router as admin_counts_router
@@ -48,6 +49,7 @@ def create_app(*, include_student_routes: bool = True) -> FastAPI:
         redoc_url="/redoc",
     )
 
+    app.state.participation = ParticipationCache()
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,

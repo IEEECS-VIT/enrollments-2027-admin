@@ -104,7 +104,7 @@ class AttemptsRepository:
         owners = {self._pk(cycle, round_number, app_id): app_id for app_id in application_ids}
         rows = self.db.batch_get(
             ((pk, self.ATTEMPT_SK) for pk in owners),
-            consistent_read=True, projection=(self.db.PK,),
+            projection=(self.db.PK,),
         )
         return {owners[row[self.db.PK]] for row in rows}
 

@@ -139,8 +139,10 @@ class QuizFixture(RoundFixture):
             self.assertIn(answer["id"], first["questions"])
 
         self.assertEqual(self.client.put("/admin/flags", json={"quiz_grace_seconds": 20}).status_code, 200)
+        self.assertEqual(self.client.get("/admin/counts/quiz-starts").json()["total"], 1)
         reset = self.client.delete(RESET)
         self.assertEqual(reset.status_code, 204, reset.text)
+        self.assertEqual(self.client.get("/admin/counts/quiz-starts").json()["total"], 0)
         self.assertEqual(reset.content, b"")
         self.assertIsNone(self.attempts.get_attempt(2027, 1, "app-1"))
         fresh = self.client.get(REVIEW).json()

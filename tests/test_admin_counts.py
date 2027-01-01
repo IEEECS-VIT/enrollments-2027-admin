@@ -1,7 +1,9 @@
 """Dashboard profile totals and active round quiz starts."""
 
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from threading import Barrier
 from unittest.mock import patch
 
 from boto3.dynamodb.conditions import Attr
@@ -68,11 +70,62 @@ class AdminCountsTests(unittest.TestCase):
         with patch.object(self.db, "scan", side_effect=AssertionError("unexpected scan")):
             response = self.client.get(QUIZ_STARTS)
         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual(response.json(), {
+        data = response.json()
+        self.assertIsNotNone(data.pop("counted_at"))
+        self.assertEqual(data, {
             "cycle": 2027, "round_number": 2, "total": 2, "by_domain": {"TECH": 2, "DESIGN": 1},
         })
-        del self.db.items[("CYCLE#2027#ROUND#02#APPL#bob-CC", "ATTEMPT")]
-        self.assertEqual(self.client.get(QUIZ_STARTS).json()["total"], 1)
+
+    def test_shared_snapshot_expires_without_extending_on_cache_hits(self):
+        self.seed_quiz_starts(self.db)
+        with (
+            patch("app.admin.participation.monotonic", return_value=10) as clock,
+            patch.object(self.db, "batch_get", wraps=self.db.batch_get) as batch,
+        ):
+            first = self.client.get(QUIZ_STARTS).json()
+            del self.db.items[("CYCLE#2027#ROUND#02#APPL#bob-CC", "ATTEMPT")]
+            clock.return_value = 69
+            self.assertEqual(self.client.get(QUIZ_STARTS).json(), first)
+            batch.assert_called_once()
+            self.assertFalse(batch.call_args.kwargs.get("consistent_read", False))
+            self.assertEqual(batch.call_args.kwargs["projection"], ("PK",))
+            clock.return_value = 70
+            self.assertEqual(self.client.get(QUIZ_STARTS).json()["total"], 1)
+            self.assertEqual(batch.call_count, 2)
+
+    def test_concurrent_dashboards_share_one_query_and_batch(self):
+        self.seed_quiz_starts(self.db)
+        barrier = Barrier(5, timeout=5)
+        cache = self.app.state.participation
+        apps = ApplicationsRepository(self.db)
+        attempts = AttemptsRepository(self.db)
+
+        def refresh():
+            barrier.wait()
+            return cache.get(2027, 2, apps, attempts)
+
+        with (
+            patch.object(apps, "get_applications_by_cycle", wraps=apps.get_applications_by_cycle) as query,
+            patch.object(self.db, "batch_get", wraps=self.db.batch_get) as batch,
+            ThreadPoolExecutor(max_workers=5) as pool,
+        ):
+            requests = [pool.submit(refresh) for _ in range(5)]
+            self.assertEqual([f.result().total for f in requests], [2] * 5)
+            query.assert_called_once_with(2027)
+            batch.assert_called_once()
+
+    def test_round_and_cycle_changes_cannot_reuse_a_snapshot(self):
+        self.seed_quiz_starts(self.db)
+        self.assertEqual(self.client.get(QUIZ_STARTS).json()["total"], 2)
+        self.db.update_item("CYCLE#2027", "ROUND#02", {"status": "closed"})
+        now = datetime.now(timezone.utc)
+        for cycle in (2027, 2028):
+            RoundsRepository(self.db).create_round(Round(
+                cycle=cycle, number=1, status="active", created_at=now, last_modified_at=now,
+            ))
+        self.assertEqual(self.client.get(QUIZ_STARTS).json()["by_domain"], {"DESIGN": 1})
+        self.app.dependency_overrides[get_settings] = lambda: Settings(_env_file=None, current_cycle=2028)
+        self.assertEqual(self.client.get(QUIZ_STARTS).json()["total"], 0)
 
     def test_quiz_starts_do_not_assign_ambiguous_attempts_to_two_students(self):
         self.seed_quiz_starts(self.db)
@@ -84,18 +137,21 @@ class AdminCountsTests(unittest.TestCase):
     def test_no_active_round_skips_attempts_and_query_failure_is_not_zero(self):
         with patch.object(self.db, "batch_get", side_effect=DatabaseError("offline")) as batch:
             self.assertEqual(self.client.get(QUIZ_STARTS).json(), {
-                "cycle": 2027, "round_number": None, "total": 0, "by_domain": {},
+                "cycle": 2027, "round_number": None, "total": 0, "by_domain": {}, "counted_at": None,
             })
             batch.assert_not_called()
             self.seed_quiz_starts(self.db)
             self.assertEqual(self.client.get(QUIZ_STARTS).status_code, 503)
+        self.assertEqual(self.client.get(QUIZ_STARTS).json()["total"], 2)
 
     def test_quiz_starts_on_dynamodb_local(self):
         with local_database() as db:
             AdminsRepository(db).create_admin(AdminsRepository(self.db).get_admin("staff"))
             self.seed_quiz_starts(db)
             self.app.dependency_overrides[get_database] = lambda: db
-            self.assertEqual(self.client.get(QUIZ_STARTS).json(), {
+            data = self.client.get(QUIZ_STARTS).json()
+            self.assertIsNotNone(data.pop("counted_at"))
+            self.assertEqual(data, {
                 "cycle": 2027, "round_number": 2, "total": 2, "by_domain": {"TECH": 2, "DESIGN": 1},
             })
             ids = {f"missing-{n}" for n in range(105)} | {"alice-WEB", "bob-CC"}
