@@ -360,7 +360,8 @@ class Database:
                 return items
 
     def batch_get(
-        self, keys: Iterable[tuple[str, str]], *, consistent_read: bool = False
+        self, keys: Iterable[tuple[str, str]], *, consistent_read: bool = False,
+        projection: tuple[str, ...] = (),
     ) -> list[dict]:
         """Retrieve multiple items using their PK and SKs.
 
@@ -370,6 +371,7 @@ class Database:
             keys: An iterable of (partition_key, sort_key) tuples
                 identifying the items to retrieve.
             consistent_read: Read the latest committed values for each key.
+            projection: Top-level attributes to return. Empty returns all attributes.
 
         Returns:
             list[dict]: A list containing the retrieved items.
@@ -385,7 +387,12 @@ class Database:
         for i in range(0, len(keys), 100):
             chunk = [{self.PK: pk, self.SK: sk} for pk, sk in keys[i : i + 100]]
 
-            request = {self.table_name: {"Keys": chunk, "ConsistentRead": consistent_read}}
+            params: dict[str, Any] = {"Keys": chunk, "ConsistentRead": consistent_read}
+            if projection:
+                names = {f"#field{i}": name for i, name in enumerate(projection)}
+                params["ProjectionExpression"] = ", ".join(names)
+                params["ExpressionAttributeNames"] = names
+            request = {self.table_name: params}
 
             for _ in range(5):
                 try:

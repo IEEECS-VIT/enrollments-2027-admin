@@ -242,6 +242,88 @@ a.stat:hover {
   letter-spacing: -0.04em;
   margin-top: 5px;
 }
+.participation {
+  margin-bottom: var(--gap);
+  padding: 14px clamp(17px, 1.8vw, 30px) 18px;
+}
+.participation-header,
+.participation-header h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.participation-header {
+  justify-content: space-between;
+  gap: 0 10px;
+}
+.participation-header h2 span {
+  background: #cef4dc;
+  color: #126642;
+  border-radius: 30px;
+  padding: 5px 11px;
+  font: 700 13px/1.15 'National Park Variable', sans-serif;
+  letter-spacing: 0;
+}
+.participation .refresh { padding-left: 0; font-size: 13px; }
+.participation p { color: var(--muted); font-size: 14px; margin-top: 14px; }
+.participation-body {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding-top: 16px;
+  display: flex;
+  gap: var(--gap);
+  align-items: center;
+}
+.participation-total {
+  padding-right: var(--gap);
+  border-right: 1px solid var(--line);
+  font-weight: 600;
+}
+.participation-total strong {
+  display: block;
+  font: 760 34px/1.1 var(--display);
+}
+.participation dl {
+  flex: 1;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(165px, 100%), 1fr));
+  gap: 18px var(--gap);
+}
+.participation dl > div {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 15px;
+}
+.participation dt { font-weight: 600; overflow-wrap: anywhere; }
+.participation dd { margin: 0; font: 740 21px/1.1 var(--display); }
+.participation-meter {
+  position: absolute;
+  inset: auto 0 0;
+  background: #efede6;
+  height: 8px;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.participation-meter span { display: block; height: 100%; background: #a28ae8; }
+.participation dl > div:nth-child(3n + 2) .participation-meter span { background: #ff946a; }
+.participation dl > div:nth-child(3n) .participation-meter span { background: #55b99c; }
+@media (max-width: 790px) {
+  .participation-body { display: block; }
+  .participation-total {
+    display: flex;
+    flex-direction: row-reverse;
+    justify-content: space-between;
+    align-items: center;
+    border: 0;
+    padding: 0 0 15px;
+  }
+  .participation dl { grid-template-columns: 1fr; gap: 12px; }
+}
 .dashboard-bottom {
   display: grid;
   grid-template-columns: minmax(0, 1.85fr) minmax(255px, 1fr);

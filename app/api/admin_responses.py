@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, status
+from fastapi import APIRouter, Depends, Path, Request, status
 
 from app.admin import responses as service
 from app.admin.errors import http_errors
@@ -134,6 +134,7 @@ def first_score(
     summary="Clear an unpublished attempt without a manual score during active Round 1",
 )
 def reset_quiz(
+    request: Request,
     application_id: Identifier,
     round_id: RoundNumber,
     settings: Settings = Depends(get_runtime_settings),
@@ -148,3 +149,4 @@ def reset_quiz(
         service.reset_quiz(
             application_id, round_id, settings, applications, rounds, attempts, results, responses
         )
+        request.app.state.participation.clear()

@@ -66,8 +66,11 @@ class MemoryDatabase:
     def __init__(self):
         self.items = {}
 
-    def batch_get(self, keys, *, consistent_read=False):
-        return [self.get_item(*key) for key in dict.fromkeys(keys) if key in self.items]
+    def batch_get(self, keys, *, consistent_read=False, projection=()):
+        rows = [self.get_item(*key) for key in dict.fromkeys(keys) if key in self.items]
+        if projection:
+            return [{k: row[k] for k in projection if k in row} for row in rows]
+        return rows
 
     def transact_write(self, actions):
         """Evaluate the subset of DynamoDB expressions used by our transactions."""
